@@ -1586,3 +1586,65 @@ textarea.field {
   object-fit: cover;
   image-rendering: pixelated;
 }
+
+/* ── 更新横幅 ── */
+.update-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--primary, #4b57c8);
+  color: #fff;
+  font-size: 14px;
+  animation: slide-down 0.3s ease;
+}
+
+@keyframes slide-down {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+.update-text {
+  flex: 1;
+  font-weight: 500;
+}
+
+.update-btn,
+.update-dismiss {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.update-btn {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.update-btn:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.update-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.update-dismiss {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 16px;
+  padding: 4px 8px;
+}
+
+.update-dismiss:hover {
+  color: #fff;
+}

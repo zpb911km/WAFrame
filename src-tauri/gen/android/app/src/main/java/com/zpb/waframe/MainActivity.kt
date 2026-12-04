@@ -148,6 +148,7 @@ class MainActivity : TauriActivity() {
   private fun ensureBackHost(wv: android.webkit.WebView) {
     if (hostWebView === wv) return
     wv.addJavascriptInterface(BackHost(), "__wfBackHost")
+    wv.addJavascriptInterface(UpdateBridge(), "__wfUpdateHost")
     hostWebView = wv
     Log.i("WAF", "back: __wfBackHost attached")
     wv.post {
@@ -188,6 +189,9 @@ class MainActivity : TauriActivity() {
       Log.i("WAF", "back: available=$available")
     }
   }
+
+  /** 前端调用：`__wfUpdateHost.checkUpdate()` / `__wfUpdateHost.downloadAndInstall(url)` */
+  private inner class UpdateBridge : UpdateInstaller(this) {}
 
   /**
    * 本机 ROM 在 App 切到后台的瞬间会把 Activity 以 always-finish 销毁（实测对所有 app 都这样）。
