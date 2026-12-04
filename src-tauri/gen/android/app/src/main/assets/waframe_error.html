@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>页面没能加载 · WAFrame</title>
+    <!--
+      WAFrame 内置错误页（APK 资产）。
+
+      什么时候出现：卡片请求主文档时，本地文件不存在（应用被删/改名、目录里没有 index.html、
+      单文件应用被移走）。以前这种情况 WebView 会显示 Chromium 自带的
+      「网页无法打开 / net::ERR_NAME_NOT_RESOLVED」——用户完全看不出是自己的文件没了。
+
+      占位符由 TaskActivity.errorPage() 填充：{{APP}} {{REL}} {{REASON}} {{HINT}}
+    -->
+    <style>
+      :root {
+        --surface: #fbf8ff;
+        --surface-container-low: #f5f2fb;
+        --surface-container: #efedf6;
+        --on-surface: #1b1b21;
+        --on-surface-variant: #46464f;
+        --outline-variant: #c7c5d0;
+        --primary: #4b57c8;
+        --primary-container: #dfe0ff;
+        --on-primary-container: #0c1170;
+        --error-container: #ffdad6;
+        --on-error-container: #410002;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --surface: #131318;
+          --surface-container-low: #1b1b21;
+          --surface-container: #1f1f26;
+          --on-surface: #e5e1e9;
+          --on-surface-variant: #c9c5d0;
+          --outline-variant: #46464f;
+          --primary: #c0c4ff;
+          --primary-container: #333d9e;
+          --on-primary-container: #dfe0ff;
+          --error-container: #93000a;
+          --on-error-container: #ffdad6;
+        }
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--surface);
+        color: var(--on-surface);
+        font-family: "Roboto", "Noto Sans SC", "MiSans", "PingFang SC", system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.55;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
+        -webkit-font-smoothing: antialiased;
+      }
+      .card {
+        width: 100%;
+        max-width: 520px;
+      }
+      .mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 18px;
+        background: var(--error-container);
+        color: var(--on-error-container);
+        display: grid;
+        place-items: center;
+        margin-bottom: 20px;
+      }
+      .mark svg {
+        width: 28px;
+        height: 28px;
+        fill: currentColor;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+      .reason {
+        margin: 0 0 18px;
+        color: var(--on-surface-variant);
+      }
+      dl {
+        margin: 0 0 18px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: var(--surface-container-low);
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px 14px;
+        font-size: 13px;
+      }
+      dt {
+        color: var(--on-surface-variant);
+        white-space: nowrap;
+      }
+      dd {
+        margin: 0;
+        font-family: ui-monospace, "Roboto Mono", monospace;
+        word-break: break-all;
+      }
+      .hint {
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: var(--surface-container);
+        color: var(--on-surface-variant);
+        font-size: 13px;
+        margin-bottom: 22px;
+      }
+      .hint b {
+        color: var(--on-surface);
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 999px;
+        padding: 12px 22px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        background: var(--primary-container);
+        color: var(--on-primary-container);
+        cursor: pointer;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      .ghost {
+        background: transparent;
+        color: var(--primary);
+        border: 1px solid var(--outline-variant);
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 2 1 21h22L12 2zm0 4.7 7.5 12.3h-15L12 6.7zM11 10v5h2v-5h-2zm0 6v2h2v-2h-2z" />
+        </svg>
+      </div>
+
+      <h1>页面没能加载</h1>
+      <p class="reason">{{REASON}}</p>
+
+      <dl>
+        <dt>应用</dt>
+        <dd>{{APP}}</dd>
+        <dt>请求</dt>
+        <dd>{{REL}}</dd>
+      </dl>
+
+      <div class="hint">{{HINT}}</div>
+
+      <div class="row">
+        <button onclick="location.reload()">重试</button>
+        <button class="ghost" onclick="history.back()">返回上一页</button>
+      </div>
+    </main>
+  </body>
+</html>

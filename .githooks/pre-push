@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# ── pre-push：重门禁（推送前）──
+# 1) 拒绝直推 main/master（本地执行层，孪生于 GitHub 分支保护）
+# 2) tag 只允许 vX.Y.Z
+# 3) PII 全量扫描（推送区间所有提交，防分两次提交绕过）
+# 4) 全量构建：tsc + vite build；src-tauri/** 有改动时加 cargo check
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [[ "${WAFRAME_HOOKS:-1}" == "0" ]]; then
+  echo "⚠ WAFRAME_HOOKS=0 → pre-push 已旁路"
+  exit 0
+fi
+
+ZERO="0000000000000000000000000000000000000000"
+PATTERNS="$ROOT/.githooks/pii-patterns.txt"
+WHITELIST="$ROOT/.githooks/pii-whitelist.txt"
+FAILED=0
+
+while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
+  [[ -z "$LOCAL_REF" ]] && continue
+
+  # ── 直推保护 ──
+  if [[ "$LOCAL_REF" == refs/heads/main || "$LOCAL_REF" == refs/heads/master ]]; then
+    echo "✗ 禁止直推 $LOCAL_REF —— 请走 PR（首推建库可用 WAFRAME_HOOKS=0）" >&2
+    exit 1
+  fi
+
+  # ── tag 格式 ──
+  if [[ "$LOCAL_REF" == refs/tags/* ]]; then
+    TAG="${LOCAL_REF#refs/tags/}"
+    if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "✗ tag '$TAG' 不合规 —— 应为 vX.Y.Z" >&2
+      exit 1
+    fi
+  fi
+
+  # ── 推送区间 ──
+  if [[ "$REMOTE_SHA" == "$ZERO" ]]; then
+    COMMITS="$(git rev-list "$LOCAL_SHA" --not --remotes 2>/dev/null || git rev-list "$LOCAL_SHA")"
+  else
+    COMMITS="$(git rev-list "${REMOTE_SHA}..${LOCAL_SHA}")"
+  fi
+  [[ -z "$COMMITS" ]] && continue
+
+  # ── PII 全量扫描（区间涉及文件的内容 diff）──
+  if [[ -f "$PATTERNS" && -f "$WHITELIST" ]]; then
+    CLEAN_P="$(mktemp)"; CLEAN_W="$(mktemp)"
+    grep -vE '^\s*(#|$)' "$PATTERNS" > "$CLEAN_P"
+    grep -vE '^\s*(#|$)' "$WHITELIST" > "$CLEAN_W"
+    HITS="$(git log --format= --name-only --no-renames --no-commit-id $COMMITS 2>/dev/null \
+      | sort -u | grep -v '^$' \
+      | while IFS= read -r f; do
+          git log -p -U0 --format= --no-renames $COMMITS -- "$f" 2>/dev/null
+        done | grep -E -f "$CLEAN_P" 2>/dev/null | grep -vE -f "$CLEAN_W" || true)"
+    rm -f "$CLEAN_P" "$CLEAN_W"
+    if [[ -n "$HITS" ]]; then
+      echo "✗ PII 扫描命中（推送区间）：" >&2
+      printf '%s\n' "$HITS" | head -5 | sed 's/^/    /' >&2
+      FAILED=1
+    fi
+  fi
+
+  # ── 构建门禁 ──
+  echo "▶ 构建验证（tsc + vite build）..."
+  if ! npm run build >/dev/null 2>&1; then
+    echo "✗ 构建失败，拒绝推送" >&2
+    exit 1
+  fi
+  if git log --format= --name-only --no-renames $COMMITS 2>/dev/null | sort -u | grep -q '^src-tauri/'; then
+    echo "▶ src-tauri 有改动 → cargo check ..."
+    CARGO_OUT="$( (cd src-tauri && cargo check) 2>&1 )"
+    if [[ $? -ne 0 ]]; then
+      # 区分：环境缺系统库（宿主无 GTK/pango）= 警告放行；真实编译错误 = 拦截
+      if printf '%s' "$CARGO_OUT" | grep -qE 'was not found in the pkg-config search path|needs to be installed|failed to run custom build command'; then
+        echo "⚠ cargo check 因宿主缺系统依赖失败（CI 会严格校验），本地放行" >&2
+      else
+        printf '%s' "$CARGO_OUT" | grep -E '^error' | head -5 | sed 's/^/    /' >&2
+        echo "✗ cargo check 失败，拒绝推送" >&2
+        exit 1
+      fi
+    fi
+  fi
+done
+
+if [[ $FAILED -ne 0 ]]; then
+  echo "✗ pre-push 拒绝推送（WAFRAME_HOOKS=0 可紧急旁路）" >&2
+  exit 1
+fi
+echo "✓ pre-push 通过"
+exit 0

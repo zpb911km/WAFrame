@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         WAFrame 权限清单：Web 平台能力全量声明
+
+         说明（重要，别误解这一块）：
+         · 声明不等于授予。Android 6+ 安装时不会给任何 dangerous 权限，
+           用户也不会看到任何弹窗；声明只是让运行时 requestPermissions()
+           「有资格」发起申请（未声明则直接返回 DENIED，连弹窗都不给）。
+         · 真正授予发生在 TaskActivity 的站点级授权层（per origin）：
+           网页第一次调用某 API 时才发起申请，结果按 origin 记忆、可撤销。
+         · 因此多声明一条的代价，只是「应用信息」页多一行可见项；
+           少声明一条的代价是该能力彻底不可用，且必须重新出包。
+         分组按 Web 平台 API 能力划分，见每组标题。
+         ═══════════════════════════════════════════════════════════════ -->
+
+    <!-- ── A. 网络：fetch / XHR / WebSocket / WebRTC / Service Worker ── -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
+    <!-- ── B. 位置：Geolocation API / watchPosition / SW 后台定位 ── -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 网页在后台（Service Worker / 卡片不可见）仍要定位时必须单独申请 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- ── C. 摄像头与麦克风：getUserMedia / ImageCapture / MediaRecorder /
+             Web Speech (webkitSpeechRecognition) ── -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- ── D. 媒体与文件读取：input type=file 选相册、EXIF 位置 ── -->
+    <!-- 33+ 用细分的 READ_MEDIA，以下两条仅对老系统生效，靠 maxSdk 自动退役 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- 34+ 的「仅选择的部分照片」授权结果，需与 READ_MEDIA_IMAGES 一起申请 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
+    <!-- ── E. 存储：网页 blob 下载到大目录 / File System Access 任意路径 ──
+         特殊权限，不走运行时弹窗，只能在系统「所有文件访问」页手动开启 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <!-- ── F. 通知与后台：Notification API / Web Push / 后台播放与同步 ── -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14+ 前台服务必须逐类型声明，否则 startForeground 直接崩 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
+
+    <!-- ── G. 传感器：Vibration / Screen Wake Lock / 高频 DeviceMotion /
+             Generic Sensor 心率与计步 ── -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 采样率高于 200Hz 的加速度计、陀螺仪在 Android 12+ 需要这条 -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
+    <!-- ── H. Web Bluetooth ── -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+
+    <!-- ── I. 邻近与无线电：Web NFC / Web UWB / WiFi 信息 ── -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.UWB_RANGING" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+
+    <!-- ── J. 生物识别：WebAuthn / Passkeys 的本机验证器 ── -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+
+    <!-- ── K. 悬浮窗：网页画中画 / 浮层（特殊权限，系统设置页开关） ── -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- 硬件能力一律 required=false：这些是「网页可能用到」，不是「本 App
+         离开它就不能运行」。required=true 会让缺少该硬件的设备在应用商店
+         根本看不到本应用，那才是真损失。 -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.uwb" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.barometer" android:required="false" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.waframe"
+        android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:launchMode="singleTask"
+            android:label="@string/main_activity_title"
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <!-- AndroidTV support -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 每个 webapp 一个实例 == 系统任务视图里的一张卡片（文档中心模型）。
+             taskAffinity="" 切断与 Launcher 任务栈的合并；
+             documentLaunchMode=none：复用/新开完全由 intent flag 决定。
+
+             ⚠ 刻意【不】写 android:process=":task"：同 App 双进程各自用 WebView 会撞
+             Chromium 的沙箱进程（SandboxedProcessService 只能被一个进程绑定），
+             实测后果是后起的进程抢不到绑定、先起的进程拿着已销毁的 mutex 触发
+             FORTIFY abort（启动器进程直接死）。多 Activity 多 WebView 走同一进程是浏览器标准做法。 -->
+        <activity
+            android:name=".TaskActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:launchMode="standard"
+            android:taskAffinity=""
+            android:documentLaunchMode="none"
+            android:exported="true"
+            android:theme="@style/Theme.waframe">
+            <!-- 固定到桌面：启动器需要能启动此 Activity，用自定义 action 限制入口 -->
+            <intent-filter>
+                <action android:name="com.zpb.waframe.OPEN_APP" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <provider
+          android:name="androidx.core.content.FileProvider"
+          android:authorities="${applicationId}.fileprovider"
+          android:exported="false"
+          android:grantUriPermissions="true">
+          <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

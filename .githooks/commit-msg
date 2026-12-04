@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# ── commit-msg：提交信息格式门禁 ──
+# 格式：<type>(#<issue>)?: <描述≥10字>
+# type ∈ feat|fix|docs|chore|refactor|test|perf|build|ci
+# merge/rebase/cherry-pick 等非手写来源跳过（保留原始信息）
+MSG_FILE="$1"
+SOURCE="${2:-}"
+
+case "$SOURCE" in
+  merge|commit) exit 0 ;;
+esac
+
+MSG="$(cat "$MSG_FILE" 2>/dev/null || true)"
+
+if ! printf '%s' "$MSG" | head -1 | grep -qE '^(feat|fix|docs|chore|refactor|test|perf|build|ci)(\([^)]+\))?(#[0-9]+)?: .{10,}'; then
+  echo "✗ 提交信息不合规：$MSG" >&2
+  echo "" >&2
+  echo "  应为: <type>[(scope)][(#issue)]: <描述至少10字>" >&2
+  echo "  type ∈ feat|fix|docs|chore|refactor|test|perf|build|ci" >&2
+  echo "  示例: feat(#17): 新增启动画面动画" >&2
+  exit 1
+fi
+exit 0

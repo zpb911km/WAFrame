@@ -1,0 +1,1588 @@
+/* =============================================================================
+ * WAFrame 启动页 —— Material Design 3
+ *
+ * · 配色：MD3 基线色板（种子蓝紫 #4B57C8），明/暗两套角色色，跟随系统深浅色。
+ *   暗色由 <html data-theme="dark"> 切换（原生注入，Android WebView 的
+ *   prefers-color-scheme 不跟随 uiMode，详见下方变量区注释）。
+ * · 形状：搜索栏全圆角(28dp)、列表行 20dp、图标按钮圆形。
+ * · 交互：MD3 state layer（8%/10%/12% currentColor）+ 涟漪，不使用粗重投影。
+ * · 性能：纯 CSS 变量与 transform/opacity 动画；列表行 content-visibility:auto，
+ *   长列表首屏只付可见行的心智成本。
+ * ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- 明色（MD3 light roles）---- */
+  --surface: #fbf8ff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f5f2fb;
+  --surface-container: #efedf6;
+  --surface-container-high: #e9e7f1;
+  --surface-container-highest: #e3e1eb;
+  --on-surface: #1b1b21;
+  --on-surface-variant: #46464f;
+  --outline: #777680;
+  --outline-variant: #c7c5d0;
+  --primary: #4b57c8;
+  --on-primary: #ffffff;
+  --primary-container: #dfe0ff;
+  --on-primary-container: #0c1170;
+  --secondary-container: #e2e0f4;
+  --on-secondary-container: #1b1b2c;
+  --tertiary-container: #ffdcc3;
+  --on-tertiary-container: #33220f;
+  --scrim: rgba(0, 0, 0, 0.32);
+  --state-hover: 0.08;
+  --state-press: 0.12;
+
+  /* ---- MD3 motion ---- */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --dur-short: 120ms;
+  --dur-medium: 240ms;
+
+  /* ---- 尺寸 ---- */
+  --radius-xs: 8px;
+  --radius-md: 20px;
+  --radius-full: 999px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/*
+ * 暗色主题由 <html data-theme="dark"> 驱动，**不依赖 prefers-color-scheme**。
+ *
+ * 原因（真机实测）：Android WebView 的 prefers-color-scheme 在本项目里不跟随系统
+ * uiMode（配置里已是 night，媒体查询仍返回 false），只靠媒体查询会永远停在浅色。
+ * 所以权威来源改为：原生侧读 Configuration.uiMode → 注入 window.__wfSetTheme()。
+ * prefers-color-scheme 只在 index.html 的引导脚本里作为**首次绘制前的兜底**。
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---- 暗色（MD3 dark roles）---- */
+  --surface: #131318;
+  --surface-container-lowest: #0e0e13;
+  --surface-container-low: #1b1b21;
+  --surface-container: #1f1f26;
+  --surface-container-high: #2a2930;
+  --surface-container-highest: #35343b;
+  --on-surface: #e5e1e9;
+  --on-surface-variant: #c9c5d0;
+  --outline: #928f99;
+  --outline-variant: #46464f;
+  --primary: #c0c4ff;
+  --on-primary: #1a1f6d;
+  --primary-container: #333d9e;
+  --on-primary-container: #dfe0ff;
+  --secondary-container: #46455a;
+  --on-secondary-container: #e4e0f9;
+  --tertiary-container: #6b4f2b;
+  --on-tertiary-container: #ffdcbe;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --state-hover: 0.10;
+  --state-press: 0.14;
+}
+
+/* ---------------------------------------------------------------- 基础 */
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* `hidden` 属性必须真的隐藏。
+ * 浏览器默认样式表的 `[hidden]{display:none}` 在作者样式面前会输：凡是写过
+ * `display:grid/flex/inline-flex` 的组件（.icon-btn、.btn…），`el.hidden = true`
+ * 就完全不起作用 —— 按钮还在、还能点，只是点了什么也不做（因为它依赖的状态
+ * 已经被清空了）。这正是「编辑器顶部三个点按钮没作用」的根因：列表态的
+ * 更多/查找/保存三个按钮其实是 hidden 的，却被 display 顶了回来。
+ * 统一在这里兜底，比给每个组件各补一条 [hidden] 规则可靠。
+ */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface);
+  color: var(--on-surface);
+  font-family: "Roboto", "Noto Sans SC", "MiSans", "PingFang SC", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- 骨架 */
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 8px) 0 var(--safe-bottom);
+}
+
+/* 顶栏：MD3 small app bar（左侧品牌 + 大标题，右侧管理入口） */
+.top-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px 10px 20px;
+}
+
+/*
+ * 管理入口（粘贴新建 / 编辑源码）。
+ * 放在顶栏而不是列表里：卡片列表是「点开就用」的高频面，
+ * 维护动作混进去会打乱点按目标。这里用 tonal 图标按钮，比卡片低一级。
+ */
+.top-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.brand-mark {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--primary);
+  color: var(--on-primary);
+  /* MD3 里 44dp 圆角容器 + 单色填充，不用渐变重投影 */
+}
+
+.brand-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--on-surface);
+}
+
+.brand-subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 400;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- 搜索栏（MD3 search bar） */
+
+.search-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 16px 8px;
+  padding: 0 8px 0 16px;
+  min-height: 56px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-high);
+  transition: background var(--dur-medium) var(--ease-standard),
+    box-shadow var(--dur-medium) var(--ease-standard);
+}
+
+.search-bar:focus-within {
+  background: var(--surface-container-highest);
+  box-shadow: 0 0 0 2px var(--primary) inset;
+}
+
+.search-lead {
+  color: var(--on-surface-variant);
+  width: 22px;
+  height: 22px;
+  transition: color var(--dur-short) var(--ease-standard);
+}
+
+.search-bar:focus-within .search-lead {
+  color: var(--primary);
+}
+
+.search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 56px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 16px;
+  letter-spacing: 0.1px;
+}
+
+.search-input::placeholder {
+  color: var(--on-surface-variant);
+  opacity: 1;
+}
+
+.search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 图标按钮（MD3 icon button） */
+
+.icon-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  overflow: hidden;
+  transition: color var(--dur-short) var(--ease-standard),
+    background var(--dur-short) var(--ease-standard),
+    transform var(--dur-short) var(--ease-standard);
+}
+
+.icon-btn::before {
+  /* state layer */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--dur-short) var(--ease-standard);
+  pointer-events: none;
+}
+
+.icon-btn:hover::before {
+  opacity: var(--state-hover);
+}
+
+.icon-btn:active::before {
+  opacity: var(--state-press);
+}
+
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+.icon-btn.filled {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.icon-btn.tonal {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.icon-btn.outlined {
+  border: 1px solid var(--outline-variant);
+  color: var(--on-surface-variant);
+}
+
+.icon-btn.refresh.spinning svg {
+  animation: spin 640ms var(--ease-standard);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------- 列表 */
+
+.app-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  padding: 4px 12px calc(20px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scrollbar-width: thin;
+}
+
+/* MD3 list item：一行一个应用 */
+.app-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 72px;
+  padding: 10px 6px 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-container-low);
+  cursor: pointer;
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+  transition: background var(--dur-short) var(--ease-standard),
+    transform var(--dur-short) var(--ease-standard);
+}
+
+.app-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--on-surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-short) var(--ease-standard);
+}
+
+.app-row:active::before {
+  opacity: 0.06;
+}
+
+@media (hover: hover) {
+  .app-row:hover::before {
+    opacity: 0.04;
+  }
+}
+
+/* 应用图标：MD3 tonal container 风格，色相由应用名哈希决定 */
+.app-avatar {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+  background: hsl(var(--hue, 240) 64% 91%);
+  color: hsl(var(--hue, 240) 52% 31%);
+}
+
+:root[data-theme="dark"] .app-avatar {
+  background: hsl(var(--hue, 240) 32% 26%);
+  color: hsl(var(--hue, 240) 74% 86%);
+}
+
+.app-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.app-name {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-support {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* MD3 辅助标签（小号 chip） */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  background: var(--surface-container-highest);
+  color: var(--on-surface-variant);
+}
+
+.chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.chip.dir {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
+.chip.link {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.row-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ---------------------------------------------------------------- 涟漪（MD3 ripple） */
+
+.ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.18;
+  transform: scale(0);
+  animation: ripple-in 420ms var(--ease-standard) forwards;
+  pointer-events: none;
+}
+
+@keyframes ripple-in {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- 状态与空态 */
+
+.list-state {
+  margin: 0;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--on-surface-variant);
+  font-size: 14px;
+}
+
+.list-state code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-container-high);
+  font-size: 13px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 48px auto 0;
+  max-width: 340px;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--on-surface-variant);
+}
+
+.empty-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+}
+
+.empty-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+.empty-body {
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.section-label {
+  margin: 10px 4px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+/* 无障碍：尊重系统「减少动画」 */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* =============================================================================
+ * 启动器本体的浮层体系（给 src/lib/ui.ts 用）
+ *
+ * 这套东西以前不存在：启动页只有「列表 + 搜索」，没有任何浮层需求。
+ * 加了内置编辑器和粘贴入口之后，确认框/输入框/底部表单都得有，统一放在这里，
+ * 让所有浮层共享同一套 MD3 token 与开关动画。
+ * ========================================================================== */
+
+:root {
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  --error: #ffb4ab;
+  --on-error: #690000;
+}
+
+/* ---------------------------------------------------------------- 按钮 */
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  /* 44dp = WCAG 2.5.5(AAA) 的最小触控尺寸。不用「伪元素向外扩命中区」的老办法：
+   * .btn 有 overflow:hidden（用来把涟漪裁在药丸形里），向外扩会被一起裁掉。 */
+  height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: transform var(--dur-short) var(--ease-standard),
+    opacity var(--dur-short) var(--ease-standard);
+}
+
+.btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.btn.tonal {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.btn.outlined {
+  background: transparent;
+  border: 1px solid var(--outline);
+  color: var(--on-surface-variant);
+}
+
+.btn.text {
+  background: transparent;
+  color: var(--primary);
+  padding: 0 14px;
+}
+
+.btn.danger {
+  background: var(--error);
+  color: var(--on-error);
+}
+
+/* 小号按钮只缩字号和内边距，高度跟 .btn 一致（44dp）。
+ * 曾试过 32dp：拇指边缘容易点空；40dp 仍低于 WCAG 2.5.5 的 44。视觉上只是
+ * 「矮一点的药丸」，不如靠 44 + 8dp 以上间距换取稳定命中。 */
+.btn.small {
+  height: 44px;
+  font-size: 13px;
+  padding: 0 12px;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+/* 主按钮禁用时不能只是「变淡的紫」——扫一眼仍像可点的主行动。
+ * 换成中性底 + 次级文字，禁用语义一眼可见（MD3 disabled 容器色）。 */
+.btn.filled:disabled {
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  opacity: 0.8;
+}
+
+/* ---------------------------------------------------------------- 输入框 */
+
+.field {
+  width: 100%;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 15px;
+  padding: 11px 14px;
+  outline: 0;
+  transition: border-color var(--dur-short) var(--ease-standard),
+    box-shadow var(--dur-short) var(--ease-standard);
+}
+
+.field:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.field::placeholder {
+  color: var(--on-surface-variant);
+  opacity: 0.8;
+}
+
+textarea.field {
+  resize: none;
+  font-family: ui-monospace, "Roboto Mono", "Noto Sans Mono", monospace;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* ---------------------------------------------------------------- 轻提示 */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(28px + var(--safe-bottom));
+  z-index: 200;
+  max-width: min(86vw, 480px);
+  padding: 12px 18px;
+  border-radius: 12px;
+  /* 反色：浅色主题下用深底浅字，暗色主题自然反转 */
+  background: var(--on-surface);
+  color: var(--surface);
+  font-size: 13.5px;
+  line-height: 1.45;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
+}
+
+.toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast.error {
+  background: var(--error);
+  color: var(--on-error);
+}
+
+/* ---------------------------------------------------------------- 遮罩 / 底部表单 / 对话框 */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity 200ms var(--ease-standard);
+}
+
+.scrim.visible {
+  opacity: 1;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 88vh;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px 28px 0 0;
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  overflow: hidden;
+  transform: translateY(100%);
+  transition: transform 260ms var(--ease-emphasized);
+}
+
+.scrim.visible .sheet {
+  transform: none;
+}
+
+/* MD3 底部表单的拖拽把手（纯装饰，提示「这是可以下滑的浮层」） */
+.sheet::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 32px;
+  height: 4px;
+  margin: 8px auto 2px;
+  border-radius: 2px;
+  background: var(--outline-variant);
+}
+
+.sheet-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 16px 6px 24px;
+}
+
+.sheet-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sheet-title {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+.sheet-subtitle {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--on-surface-variant);
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 8px 24px;
+}
+
+.sheet-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px calc(14px + var(--safe-bottom));
+}
+
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-list .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.dialog {
+  width: min(90vw, 348px);
+  padding: 24px;
+  border-radius: 28px;
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.26);
+  transform: scale(0.92);
+  opacity: 0;
+  transition: transform 200ms var(--ease-emphasized), opacity 160ms var(--ease-standard);
+}
+
+.scrim.visible .dialog {
+  transform: none;
+  opacity: 1;
+}
+
+.dialog-title {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.3;
+  margin-bottom: 10px;
+}
+
+.dialog-body {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--on-surface-variant);
+  margin-bottom: 18px;
+}
+
+.dialog .field {
+  margin-bottom: 18px;
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* ---------------------------------------------------------------- 粘贴新建 */
+
+.import {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+/* 「内容」标签与右上角剪贴板按钮同一行：
+ * 之前按钮孤零零挂在标题和输入框之间，形成一条对不齐的斜对角线；
+ * 现在左侧有标签压阵，两个字段（内容 / 应用名）的纵向节奏也就一致了。 */
+.import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: -4px;
+}
+
+/* 标签统一走同一套字号与颜色，别一个 12px 一个 12.5px */
+.import-label {
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--on-surface-variant);
+}
+
+.import-source {
+  min-height: 108px;
+  max-height: 32vh;
+}
+
+.import-kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--on-surface-variant);
+}
+
+.import-kind::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--outline);
+}
+
+/* 识别结果的三种形态各给一个色点，让「会变成什么」在创建之前就看得见 */
+.import-kind[data-kind="redirect"]::before {
+  background: var(--primary);
+}
+
+.import-kind[data-kind="page"]::before {
+  background: #2e9e5b;
+}
+
+.import-kind[data-kind="text"]::before {
+  background: #d98324;
+}
+
+.import-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------- 内置编辑器（src/studio.ts） */
+
+/*
+ * 编辑器占满整个视口并盖在列表之上，但它不是一个新 Activity：
+ * 它在启动器的 WebView 里，靠 `#studio` 的 history 条目接管系统返回键。
+ * 高度由 JS 按 visualViewport 调整（软键盘弹出时 WebView 在部分 ROM 上不 resize）。
+ */
+.studio {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  animation: studio-in 240ms var(--ease-emphasized);
+}
+
+@keyframes studio-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.studio-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(var(--safe-top) + 6px) 8px 6px 4px;
+  background: var(--surface);
+}
+
+.studio-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 2px;
+}
+
+.studio-title {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 顶栏的保存按钮：有未保存修改时变成实心 primary，一眼能看出「还没存」 */
+.icon-btn.dirty {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.studio-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-pane[hidden] {
+  display: none;
+}
+
+.studio-tools {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 2px 16px 10px;
+}
+
+.studio-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 0 12px calc(18px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 12px 6px calc(12px + var(--indent, 0) * 18px);
+  border-radius: 14px;
+  background: var(--surface-container-low);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background var(--dur-short) var(--ease-standard);
+}
+
+.studio-row:active {
+  background: var(--surface-container-high);
+}
+
+/* 排序行：整行不可点（否则和 ↑↓ 抢手势会误触），右侧控件紧凑排 */
+.studio-row.sort {
+  cursor: default;
+  gap: 4px;
+}
+
+.studio-row.sort .studio-row-name {
+  min-width: 44px;
+  font-size: 13.5px;
+}
+
+.studio-row.sort .icon-btn {
+  width: 38px;
+  height: 38px;
+}
+
+.studio-row.sort .icon-btn:disabled {
+  opacity: 0.3;
+}
+
+/* 删除放在最后，视觉上离开 ↑↓ 一点，点错代价高 */
+.studio-row.sort .btn.danger.small {
+  flex: 0 0 auto;
+  height: 34px;
+  margin-left: 6px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.studio-row-ico {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--surface-container-highest);
+  color: var(--on-surface-variant);
+}
+
+.studio-row-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.studio-row.dir .studio-row-ico {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+/* 首次展开要读一次磁盘：给一点点「在忙」的提示，避免点了没反应的感觉 */
+.studio-row.dir.busy {
+  opacity: 0.55;
+}
+
+/* 展开着的那一行稍微提亮，一眼能看出它下面挂的是谁的文件 */
+.studio-row.dir.open .studio-row-name {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.studio-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-chip {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  background: var(--surface-container-high);
+  border-radius: var(--radius-full);
+  padding: 2px 9px;
+}
+
+/*
+ * 「无悬浮球」标记：只说明"这个应用的调试球被关了"，点行上的 ⋮ 能再打开。
+ * 用描边而不是红底 —— 关掉球是用户的选择，不是错误状态。
+ */
+.studio-chip.off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
+  opacity: 0.75;
+}
+
+/*
+ * 代码区：纯 textarea，不做语法高亮。
+ * 手机上高亮要把编辑器内核打进包体（Monaco/CodeMirror 都以 MB 计），
+ * 而屏幕宽度注定它帮不上忙 —— 这一层刻意保持「能打字、能找、能存」。
+ */
+/* 编辑器外壳：左行号、右代码，共用同一套字体/字号/行高 */
+.studio-code-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  background: var(--surface-container-lowest);
+  overflow: hidden;
+}
+
+/* 行号栏刻意放在滚动容器之外：代码左右滑动时行号不跟着漂（这才是想要的效果）。
+ * 纵向由 JS 同步 scrollTop（studio.ts 的 syncGutter）—— 两栏字体/行高/上下 padding
+ * 完全一致，一次赋值就严丝合缝。overflow:hidden 的元素依然可以被程序改 scrollTop，
+ * 所以不需要给它加滚动条。 */
+.studio-gutter {
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 3.6ch;
+  box-sizing: content-box;
+  padding: 12px 8px 12px 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+  opacity: 0.72;
+  font-family: ui-monospace, "Roboto Mono", "Noto Sans Mono", monospace;
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.studio-code {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-family: ui-monospace, "Roboto Mono", "Noto Sans Mono", monospace;
+  font-size: 13.5px;
+  /* 必须与 findNext() 里的行高估算一致（20），否则查找跳转会偏 */
+  line-height: 20px;
+  padding: 12px 14px;
+  tab-size: 2;
+  -webkit-text-size-adjust: 100%;
+  /* 不自动换行：长行走横向滚动，而不是把一条语句揉成几屏。
+   * 这是行号能一行对一行的前提（一条逻辑行 = 一条视觉行）。 */
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: auto;
+  word-wrap: normal;
+  overflow-wrap: normal;
+}
+
+.studio-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px calc(6px + var(--safe-bottom));
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+  font-family: ui-monospace, "Roboto Mono", monospace;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+.studio-status .dirty {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.studio-status .clean {
+  opacity: 0.7;
+}
+
+.studio-find {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface-container-high);
+}
+
+.studio-find[hidden] {
+  display: none;
+}
+
+.studio-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 14px;
+  padding: 0 14px;
+  outline: 0;
+}
+
+.studio-state {
+  margin: 10px 4px;
+  font-size: 13px;
+  color: var(--on-surface-variant);
+}
+
+.studio-state.indent {
+  padding-left: 22px;
+}
+
+.studio-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 44px 20px;
+  text-align: center;
+}
+
+.studio-empty-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+.studio-empty-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--on-surface-variant);
+  word-break: break-word;
+}
+
+/* ---------------------------------------------------------------- 手绘图标画板 */
+
+/* 覆盖在一切浮层之上（sheet 是 200）：画板从 pin 浮层里打开，保存即回到浮层 */
+.paint {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.paint-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.paint-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.paint-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.paint-sub {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+}
+
+.paint-spacer {
+  flex: 1;
+}
+
+.paint-body {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  gap: 20px;
+  padding: 20px 16px;
+  overflow: auto;
+}
+
+/* 窄屏（手机）：网格与侧栏上下堆叠，预览在网格下方 */
+@media (max-width: 640px) {
+  .paint-body {
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 12px;
+  }
+  .paint-grid {
+    width: min(90vw, 320px);
+    height: min(90vw, 320px);
+  }
+  .paint-side {
+    width: 100%;
+    max-width: 360px;
+  }
+}
+
+.paint-grid {
+  flex: 0 0 auto;
+  width: min(78vw, 320px);
+  height: min(78vw, 320px);
+  touch-action: none; /* 绘制手势不能让页面滚动 */
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.paint-side {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.paint-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.paint-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: #2b2b33;
+  image-rendering: pixelated;
+}
+
+.paint-preview-label {
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+.paint-palette {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.paint-swatch {
+  position: relative;
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.paint-swatch.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-container);
+}
+
+/* 改色按钮：小角标，不遮挡色块主体点击区 */
+.paint-swatch-edit {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 1;
+}
+.paint-swatch-edit svg {
+  width: 12px;
+  height: 12px;
+}
+.paint-swatch-edit:active {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.paint-swatch.eraser {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  background: var(--surface-variant);
+  font-size: 10px;
+  color: var(--on-surface-variant);
+}
+
+.paint-swatch.eraser svg {
+  width: 16px;
+  height: 16px;
+}
+
+.paint-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.paint-actions .btn {
+  flex: 1;
+}
+
+.paint-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--outline-variant);
+}
+
+/* ---------------------------------------------------------------- 裁切编辑器（复用 paint-* 布局） */
+
+.crop-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 16px;
+  overflow: auto;
+}
+
+.crop-canvas {
+  width: min(90vw, 360px);
+  height: min(90vw, 360px);
+  touch-action: none;
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.crop-side {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crop-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.crop-actions .btn {
+  flex: 1;
+}
+
+/* ---------------------------------------------------------------- 固定到桌面浮层 */
+
+.pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.pin-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pin-preview img,
+.pin-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  object-fit: cover;
+}
+
+.pin-avatar {
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  font-weight: 600;
+  background: hsl(240 64% 91%);
+  color: hsl(240 52% 31%);
+}
+
+:root[data-theme="dark"] .pin-avatar {
+  background: hsl(240 32% 26%);
+  color: hsl(240 74% 86%);
+}
+
+.pin-source {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.pin-name-label {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.pin-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+/* 手绘图标铺满卡片头像（字母头像的盒子，尺寸不变） */
+.app-avatar.has-icon {
+  overflow: hidden;
+  background: var(--surface-variant);
+}
+
+.app-avatar.has-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}

@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: 还原签名材料（secrets）
+        run: |
+          mkdir -p src-tauri/gen/android
+          echo "${{ secrets.TAURI_KEYSTORE_B64 }}" | base64 -d \
+            > src-tauri/gen/android/waframe-release.jks
+          cat > src-tauri/gen/android/keystore.properties << EOF
+          storeFile=waframe-release.jks
+          storePassword=${{ secrets.TAURI_KEYSTORE_PASSWORD }}
+          keyAlias=waframe
+          keyPassword=${{ secrets.TAURI_KEY_PASSWORD }}
+          EOF
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建签名 APK（arm64-v8a）
+        run: bash scripts/build-release.sh
+
+      - name: 收集产物
+        id: artifacts
+        run: |
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          # 端侧更新清单：versionCode 由 tag 派生
+          TAG="${GITHUB_REF_NAME#v}"
+          IFS='.' read -r MAJ MIN PAT <<< "$TAG"
+          VERSION_CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          cat > latest.json << JSON
+          {
+            "version": "${GITHUB_REF_NAME}",
+            "version_code": $VERSION_CODE,
+            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${APK##*/}"
+          }
+          JSON
+          cat latest.json
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            ${{ steps.artifacts.outputs.apk }}
+            latest.json
+
+      - name: 挂到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.artifacts.outputs.apk }}
+            latest.json
+          generate_release_notes: true

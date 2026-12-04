@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# ── pre-commit：快检门禁（目标秒级）──
+# 1) PII 扫描（暂存区新增/修改行）
+# 2) 版本一致性（tauri.conf.json ↔ Cargo.toml ↔ package.json）
+# 3) tsc 类型检查（仅当暂存 .ts/.tsx）
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# ── 逃生舱：WAFRAME_HOOKS=0 或 git --no-verify 旁路 ──
+if [[ "${WAFRAME_HOOKS:-1}" == "0" ]]; then
+  echo "⚠ WAFRAME_HOOKS=0 → pre-commit 已旁路"
+  exit 0
+fi
+
+FAILED=0
+
+# ── 1. PII 扫描 ──
+PATTERNS="$ROOT/.githooks/pii-patterns.txt"
+WHITELIST="$ROOT/.githooks/pii-whitelist.txt"
+if [[ -f "$PATTERNS" && -f "$WHITELIST" ]]; then
+  # 过滤注释/空行后再编译（grep -f 会把注释当模式）
+  CLEAN_P="$(mktemp)"; CLEAN_W="$(mktemp)"
+  grep -vE '^\s*(#|$)' "$PATTERNS" > "$CLEAN_P"
+  grep -vE '^\s*(#|$)' "$WHITELIST" > "$CLEAN_W"
+  STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACM)"
+  while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    # 模式库自身含正则文本，跳过扫描
+    [[ "$f" == ".githooks/pii-patterns.txt" ]] && continue
+    CONTENT="$(git diff --cached -U0 --no-color -- "$f" 2>/dev/null || true)"
+    [[ -z "$CONTENT" ]] && continue
+    HIT="$(printf '%s\n' "$CONTENT" | grep -E -f "$CLEAN_P" 2>/dev/null | grep -vE -f "$CLEAN_W" || true)"
+    if [[ -n "$HIT" ]]; then
+      echo "✗ PII 扫描命中：$f" >&2
+      printf '%s\n' "$HIT" | head -5 | sed 's/^/    /' >&2
+      FAILED=1
+    fi
+  done <<< "$STAGED_FILES"
+  rm -f "$CLEAN_P" "$CLEAN_W"
+fi
+
+# ── 2. 版本一致性 ──
+if git diff --cached --name-only | grep -qE '^(src-tauri/tauri\.conf\.json|src-tauri/Cargo\.toml|package\.json)$'; then
+  V_TAURI="$(grep -m1 -oP '"version":\s*"\K[^"]+' src-tauri/tauri.conf.json)"
+  V_CARGO="$(grep -m1 -oP '^version = "\K[^"]+' src-tauri/Cargo.toml)"
+  V_PKG="$(grep -m1 -oP '"version":\s*"\K[^"]+' package.json)"
+  if [[ "$V_TAURI" != "$V_CARGO" || "$V_TAURI" != "$V_PKG" ]]; then
+    echo "✗ 版本不一致：tauri=$V_TAURI cargo=$V_CARGO package=$V_PKG" >&2
+    echo "  三处版本必须同步（发版时由 release workflow 统一管理）" >&2
+    FAILED=1
+  fi
+fi
+
+# ── 3. tsc 类型检查（仅 TS 改动）──
+if git diff --cached --name-only | grep -qE '\.(ts|tsx)$'; then
+  echo "▶ tsc --noEmit ..."
+  if ! npx tsc --noEmit; then
+    echo "✗ tsc 类型检查失败" >&2
+    FAILED=1
+  fi
+fi
+
+if [[ $FAILED -ne 0 ]]; then
+  echo ""
+  echo "✗ pre-commit 拒绝提交（WAFRAME_HOOKS=0 可紧急旁路）" >&2
+  exit 1
+fi
+exit 0

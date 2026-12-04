@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ── prepare-commit-msg：issue 号自动补全 ──
+# 分支名 feat/17-splash 而提交信息未带 (#17) 时自动追加，
+# 保证「每个提交可追溯到 issue」不靠记性。
+MSG_FILE="$1"
+SOURCE="${2:-}"
+
+# 只干预用户手写的信息
+[[ "$SOURCE" == "message" ]] || exit 0
+
+BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+if [[ "$BRANCH" =~ ^(feat|fix|docs|chore|refactor|test|perf|build|ci)/([0-9]+) ]]; then
+  ISSUE="${BASH_REMATCH[2]}"
+  MSG="$(cat "$MSG_FILE" 2>/dev/null || true)"
+  if ! printf '%s' "$MSG" | grep -q "(#$ISSUE)"; then
+    printf ' (#%s)' "$ISSUE" >> "$MSG_FILE"
+  fi
+fi
+exit 0

@@ -1,0 +1,152 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "fs:default",
+    "fs:allow-read",
+    "fs:allow-read-dir",
+    "fs:allow-read-file",
+    "fs:allow-read-text-file",
+    "fs:allow-write",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
+    "fs:allow-create",
+    "fs:allow-remove",
+    "fs:allow-exists",
+    "fs:allow-rename",
+    "fs:allow-copy-file",
+    "fs:allow-fstat",
+    "fs:allow-lstat",
+    "fs:allow-mkdir",
+    "fs:allow-open",
+    "fs:allow-seek",
+    "fs:allow-stat",
+    "fs:allow-truncate",
+    "fs:allow-unwatch",
+    "fs:allow-watch",
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        {
+          "path": "$DOWNLOAD"
+        },
+        {
+          "path": "$DOWNLOAD/**/*"
+        },
+        {
+          "path": "$APP"
+        },
+        {
+          "path": "$APP/**/*"
+        },
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**/*"
+        },
+        {
+          "path": "$HOME"
+        },
+        {
+          "path": "$HOME/**/*"
+        },
+        {
+          "path": "$TEMP"
+        },
+        {
+          "path": "$TEMP/**/*"
+        },
+        {
+          "path": "$AUDIO"
+        },
+        {
+          "path": "$AUDIO/**/*"
+        },
+        {
+          "path": "$CACHE"
+        },
+        {
+          "path": "$CACHE/**/*"
+        },
+        {
+          "path": "$DATA"
+        },
+        {
+          "path": "$DATA/**/*"
+        },
+        {
+          "path": "$DESKTOP"
+        },
+        {
+          "path": "$DESKTOP/**/*"
+        },
+        {
+          "path": "$DOCUMENT"
+        },
+        {
+          "path": "$DOCUMENT/**/*"
+        },
+        {
+          "path": "$DOCUMENT/.waframe"
+        },
+        {
+          "path": "$DOCUMENT/.waframe/**/*"
+        },
+        {
+          "path": "$MUSIC"
+        },
+        {
+          "path": "$MUSIC/**/*"
+        },
+        {
+          "path": "$RESOURCE"
+        },
+        {
+          "path": "$RESOURCE/**/*"
+        },
+        {
+          "path": "$LOCALAPPDATA"
+        },
+        {
+          "path": "$LOCALAPPDATA/**/*"
+        },
+        {
+          "path": "$LOGS"
+        },
+        {
+          "path": "$LOGS/**/*"
+        }
+      ]
+    },
+    "clipboard-manager:default",
+    "clipboard-manager:allow-clear",
+    "clipboard-manager:allow-read-image",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-html",
+    "clipboard-manager:allow-write-image",
+    "clipboard-manager:allow-write-text",
+    "notification:default",
+    "notification:allow-permission-state",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-show",
+    "notification:allow-batch",
+    "notification:allow-cancel",
+    "notification:allow-check-permissions",
+    "notification:allow-create-channel",
+    "notification:allow-delete-channel",
+    "notification:allow-get-active",
+    "notification:allow-get-pending",
+    "notification:allow-list-channels",
+    "notification:allow-notify",
+    "notification:allow-register-action-types",
+    "notification:allow-register-listener",
+    "notification:allow-remove-active"
+  ]
+}

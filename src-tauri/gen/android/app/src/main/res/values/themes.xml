@@ -1,0 +1,14 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- WAFrame 主题：DayNight 跟随系统深浅色。
+         状态栏/导航栏颜色与前端 MD3 的 —surface 保持一致，避免启动时白条/黑条闪一下。 -->
+    <style name="Theme.waframe" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/waframe_surface</item>
+        <item name="android:statusBarColor">@color/waframe_surface</item>
+        <item name="android:navigationBarColor">@color/waframe_surface</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceStatusBarContrast" tools:targetApi="q">false</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>
+    </style>
+</resources>
