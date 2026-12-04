@@ -1,6 +1,7 @@
 # WAFrame
 
-Android 原生应用：把 `Documents/webapps` 下的 HTML 小应用变成系统任务视图里的独立卡片。
+Android 应用：把 `Documents/webapps` 下的 HTML 小应用变成系统任务视图里的独立卡片。
+启动器是 Tauri（Rust + WebView），任务卡片是原生 Kotlin Activity + WebView。
 每张卡片一个 Activity + 原生 WebView + 独立 origin，切回状态还在。
 
 启动器是 Tauri（Rust + WebView），任务卡片是纯 Kotlin + 原生 WebView——Tauri 在 Android 上只有单 Activity + 单 Rust 运行时，做不了多卡片。
