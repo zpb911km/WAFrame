@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # ── pre-commit：快检门禁（目标秒级）──
 # 1) PII 扫描（暂存区新增/修改行）
-# 2) 版本一致性（tauri.conf.json ↔ Cargo.toml ↔ package.json）
-# 3) tsc 类型检查（仅当暂存 .ts/.tsx）
+# 2) docs 质量扫描（bug叙事/内部代号/CSS色值/开发者视角）
+# 3) 版本一致性（tauri.conf.json ↔ Cargo.toml ↔ package.json）
+# 4) tsc 类型检查（仅当暂存 .ts/.tsx）
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-# ── 逃生舱：WAFRAME_HOOKS=0 或 git --no-verify 旁路 ──
 if [[ "${WAFRAME_HOOKS:-1}" == "0" ]]; then
   echo "⚠ WAFRAME_HOOKS=0 → pre-commit 已旁路"
   exit 0
@@ -20,14 +20,12 @@ FAILED=0
 PATTERNS="$ROOT/.githooks/pii-patterns.txt"
 WHITELIST="$ROOT/.githooks/pii-whitelist.txt"
 if [[ -f "$PATTERNS" && -f "$WHITELIST" ]]; then
-  # 过滤注释/空行后再编译（grep -f 会把注释当模式）
   CLEAN_P="$(mktemp)"; CLEAN_W="$(mktemp)"
   grep -vE '^\s*(#|$)' "$PATTERNS" > "$CLEAN_P"
   grep -vE '^\s*(#|$)' "$WHITELIST" > "$CLEAN_W"
   STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACM)"
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue
-    # 模式库自身含正则文本，跳过扫描
     [[ "$f" == ".githooks/pii-patterns.txt" ]] && continue
     CONTENT="$(git diff --cached -U0 --no-color -- "$f" 2>/dev/null || true)"
     [[ -z "$CONTENT" ]] && continue
@@ -41,7 +39,29 @@ if [[ -f "$PATTERNS" && -f "$WHITELIST" ]]; then
   rm -f "$CLEAN_P" "$CLEAN_W"
 fi
 
-# ── 2. 版本一致性 ──
+# ── 2. docs 质量扫描 ──
+DOCS_HITS=""
+while IFS= read -r f; do
+  [[ -z "$f" ]] && continue
+  [[ "$f" != docs/*.md ]] && continue
+  BUG_NARR="$(grep -nE '踩坑|教训|实测|根因|修法|致命|坑 #[0-9]|修复了|已修|补丁|patchWryActivity' "$f" 2>/dev/null || true)"
+  [[ -n "$BUG_NARR" ]] && DOCS_HITS="${DOCS_HITS}${f}: bug叙事\n${BUG_NARR}\n"
+  CODENAME="$(grep -nE '\bn[6-8]\b' "$f" 2>/dev/null || true)"
+  [[ -n "$CODENAME" ]] && DOCS_HITS="${DOCS_HITS}${f}: 内部代号\n${CODENAME}\n"
+  DEVREF="$(grep -nE '本机|按用户 [0-9]{4}-[0-9]{2}-[0-9]{2}' "$f" 2>/dev/null || true)"
+  [[ -n "$DEVREF" ]] && DOCS_HITS="${DOCS_HITS}${f}: 开发者视角\n${DEVREF}\n"
+  CSSVAL="$(grep -nE '#[0-9a-fA-F]{6}\b' "$f" 2>/dev/null || true)"
+  [[ -n "$CSSVAL" ]] && DOCS_HITS="${DOCS_HITS}${f}: CSS色值\n${CSSVAL}\n"
+done <<< "$(git diff --cached --name-only)"
+if [[ -n "$DOCS_HITS" ]]; then
+  echo "✗ docs 质量扫描命中：" >&2
+  printf '%b' "$DOCS_HITS" | head -20 | sed 's/^/    /' >&2
+  echo "" >&2
+  echo "  docs/ 只描述系统是什么，不写：bug修复叙事/CSS实现细节/内部代号/开发者视角" >&2
+  FAILED=1
+fi
+
+# ── 3. 版本一致性 ──
 if git diff --cached --name-only | grep -qE '^(src-tauri/tauri\.conf\.json|src-tauri/Cargo\.toml|package\.json)$'; then
   V_TAURI="$(grep -m1 -oP '"version":\s*"\K[^"]+' src-tauri/tauri.conf.json)"
   V_CARGO="$(grep -m1 -oP '^version = "\K[^"]+' src-tauri/Cargo.toml)"
@@ -53,7 +73,7 @@ if git diff --cached --name-only | grep -qE '^(src-tauri/tauri\.conf\.json|src-t
   fi
 fi
 
-# ── 3. tsc 类型检查（仅 TS 改动）──
+# ── 4. tsc 类型检查（仅 TS 改动）──
 if git diff --cached --name-only | grep -qE '\.(ts|tsx)$'; then
   echo "▶ tsc --noEmit ..."
   if ! npx tsc --noEmit; then
