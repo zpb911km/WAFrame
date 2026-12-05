@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "waframe",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "com.zpb.waframe",
   "build": {
     "beforeDevCommand": "pnpm dev",
