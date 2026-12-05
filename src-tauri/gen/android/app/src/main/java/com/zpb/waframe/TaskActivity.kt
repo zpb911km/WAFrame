@@ -786,15 +786,20 @@ class TaskActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
-        // 卡片在后台时文件被编辑过：清缓存后重载当前页（位置不变，内容最新）。
+        // 卡片在后台时文件被编辑过：清缓存后重载。
         // 查询参数 bust 不可靠——WebView 按 path 缓存，?_=xxx 不生效（实测确认）。
-        // 只对虚拟域名页面动手——外链站点不是我们的文件，改了也不是我们能感知的。
         val current = webView.url
         val now = appEntryMs(appName)
-        if (current != null && current.contains(HOST_SUFFIX) && now > loadedDocMs) {
+        if (current != null && now > loadedDocMs) {
             loadedDocMs = now
             webView.clearCache(true)
-            webView.loadUrl(current)
+            if (current.contains(HOST_SUFFIX)) {
+                // 仍在虚拟域名上（应用内子页面）：重载当前页，位置不变内容最新
+                webView.loadUrl(current)
+            } else {
+                // 已跳到外部站点（跳转型应用）：重载入口页，重新走 meta refresh 到新目标
+                webView.loadUrl("https://${hostFor(appName)}/?_=$now")
+            }
         }
     }
 
