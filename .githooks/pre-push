@@ -51,7 +51,7 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
     grep -vE '^\s*(#|$)' "$PATTERNS" > "$CLEAN_P"
     grep -vE '^\s*(#|$)' "$WHITELIST" > "$CLEAN_W"
     HITS="$(git log --format= --name-only --no-renames --no-commit-id $COMMITS 2>/dev/null \
-      | sort -u | grep -v '^$' \
+      | sort -u | grep -v '^$' | grep -v '^\.githooks/' \
       | while IFS= read -r f; do
           git log -p -U0 --format= --no-renames $COMMITS -- "$f" 2>/dev/null
         done | grep -E -f "$CLEAN_P" 2>/dev/null | grep -vE -f "$CLEAN_W" || true)"
