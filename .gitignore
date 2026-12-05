@@ -38,3 +38,4 @@ src-tauri/gen/android/waframe-release.jks
 src-tauri/gen/android/keystore.properties
 
 .fp/
+.issue-flow.state
