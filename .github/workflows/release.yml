@@ -49,14 +49,16 @@ jobs:
       - name: 脚本可执行权限
         run: chmod +x scripts/*.sh
 
-      - name: 构建签名 APK（arm64-v8a）
-        run: bash scripts/build-release.sh
+      - name: 构建签名 APK（universal，四 ABI）
+        run: bash scripts/build-release.sh --universal
 
       - name: 收集产物
         id: artifacts
         run: |
           APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          APK_NAME="WAFrame-${GITHUB_REF_NAME}-universal.apk"
+          cp "$APK" "$APK_NAME"
+          echo "apk=$APK_NAME" >> "$GITHUB_OUTPUT"
           # 端侧更新清单：versionCode 由 tag 派生
           TAG="${GITHUB_REF_NAME#v}"
           IFS='.' read -r MAJ MIN PAT <<< "$TAG"
@@ -65,7 +67,7 @@ jobs:
           {
             "version": "${GITHUB_REF_NAME}",
             "version_code": $VERSION_CODE,
-            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${APK##*/}"
+            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${APK_NAME}"
           }
           JSON
           cat latest.json
