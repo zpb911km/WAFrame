@@ -21,6 +21,7 @@ PW="$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
 keytool -genkeypair -v \
   -keystore "$KS" -alias waframe \
   -keyalg RSA -keysize 4096 -validity 10950 \
+  -storetype PKCS12 \
   -storepass "$PW" -keypass "$PW" \
   -dname "CN=WAFrame, OU=Dev, O=WAFrame" >/dev/null
 
