@@ -50,7 +50,12 @@ jobs:
         run: chmod +x scripts/*.sh
 
       - name: 构建签名 APK（arm64-v8a 精简包）
-        run: bash scripts/build-release.sh
+        run: |
+          bash scripts/build-release.sh
+          # 立即复制，防止后续 universal 构建覆盖
+          ARM64_APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -path '*arm64*' | head -1)"
+          cp "$ARM64_APK" "WAFrame-${GITHUB_REF_NAME}-arm64-v8a.apk"
+          echo "arm64_apk=WAFrame-${GITHUB_REF_NAME}-arm64-v8a.apk" >> "$GITHUB_ENV"
 
       - name: 构建签名 APK（universal 四 ABI）
         run: bash scripts/build-release.sh --universal
@@ -58,18 +63,11 @@ jobs:
       - name: 收集产物
         id: artifacts
         run: |
-          # 列出所有 APK，按修改时间倒序排列
-          mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -printf '%T@ %p\n' | sort -rn | awk '{print $2}')
-          echo "找到 ${#APKS[@]} 个 APK"
-          for i in "${!APKS[@]}"; do echo "  [$i] ${APKS[$i]}"; done
-          ARM64_APK="${APKS[0]}"
-          UNIVERSAL_APK="${APKS[1]}"
-          ARM64_NAME="WAFrame-${GITHUB_REF_NAME}-arm64-v8a.apk"
+          UNIVERSAL_APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -path '*universal*' | head -1)"
           UNIVERSAL_NAME="WAFrame-${GITHUB_REF_NAME}-universal.apk"
-          cp "$ARM64_APK" "$ARM64_NAME"
           cp "$UNIVERSAL_APK" "$UNIVERSAL_NAME"
-          echo "arm64_apk=$ARM64_NAME" >> "$GITHUB_OUTPUT"
           echo "universal_apk=$UNIVERSAL_NAME" >> "$GITHUB_OUTPUT"
+          echo "arm64_apk=${{ env.arm64_apk }}" >> "$GITHUB_OUTPUT"
           # 端侧更新清单：指向 universal（兼容最广）
           TAG="${GITHUB_REF_NAME#v}"
           IFS='.' read -r MAJ MIN PAT <<< "$TAG"
