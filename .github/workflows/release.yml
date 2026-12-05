@@ -81,4 +81,3 @@ jobs:
           files: |
             ${{ steps.artifacts.outputs.apk }}
             latest.json
-          generate_release_notes: true
