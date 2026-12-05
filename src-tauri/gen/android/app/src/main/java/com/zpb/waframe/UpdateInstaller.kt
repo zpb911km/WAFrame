@@ -18,7 +18,7 @@ import java.io.File
  * 不走 Tauri 官方 updater 插件（不支持 Android），自研轻量方案。
  * 前端通过 __wfUpdateHost 调用，返回 JSON 字符串。
  */
-class UpdateInstaller(private val context: Context) {
+open class UpdateInstaller(private val context: Context) {
 
     @JavascriptInterface
     fun checkUpdate(): String {
