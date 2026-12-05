@@ -49,17 +49,26 @@ jobs:
       - name: 脚本可执行权限
         run: chmod +x scripts/*.sh
 
-      - name: 构建签名 APK（universal，四 ABI）
+      - name: 构建签名 APK（arm64-v8a 精简包）
+        run: bash scripts/build-release.sh
+
+      - name: 构建签名 APK（universal 四 ABI）
         run: bash scripts/build-release.sh --universal
 
       - name: 收集产物
         id: artifacts
         run: |
-          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)"
-          APK_NAME="WAFrame-${GITHUB_REF_NAME}-universal.apk"
-          cp "$APK" "$APK_NAME"
-          echo "apk=$APK_NAME" >> "$GITHUB_OUTPUT"
-          # 端侧更新清单：versionCode 由 tag 派生
+          # 找到两个 APK：arm64-v8a 和 universal（按时间戳排序，前两个）
+          APKS=($(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -newermt '-2 hours' -printf '%T@ %p\n' | sort -rn | awk '{print $2}'))
+          ARM64_APK="${APKS[0]}"
+          UNIVERSAL_APK="${APKS[1]}"
+          ARM64_NAME="WAFrame-${GITHUB_REF_NAME}-arm64-v8a.apk"
+          UNIVERSAL_NAME="WAFrame-${GITHUB_REF_NAME}-universal.apk"
+          cp "$ARM64_APK" "$ARM64_NAME"
+          cp "$UNIVERSAL_APK" "$UNIVERSAL_NAME"
+          echo "arm64_apk=$ARM64_NAME" >> "$GITHUB_OUTPUT"
+          echo "universal_apk=$UNIVERSAL_NAME" >> "$GITHUB_OUTPUT"
+          # 端侧更新清单：指向 universal（兼容最广）
           TAG="${GITHUB_REF_NAME#v}"
           IFS='.' read -r MAJ MIN PAT <<< "$TAG"
           VERSION_CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
@@ -67,7 +76,7 @@ jobs:
           {
             "version": "${GITHUB_REF_NAME}",
             "version_code": $VERSION_CODE,
-            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${APK_NAME}"
+            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${UNIVERSAL_NAME}"
           }
           JSON
           cat latest.json
@@ -77,12 +86,14 @@ jobs:
         with:
           name: release-${{ github.ref_name }}
           path: |
-            ${{ steps.artifacts.outputs.apk }}
+            ${{ steps.artifacts.outputs.arm64_apk }}
+            ${{ steps.artifacts.outputs.universal_apk }}
             latest.json
 
       - name: 挂到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            ${{ steps.artifacts.outputs.apk }}
+            ${{ steps.artifacts.outputs.arm64_apk }}
+            ${{ steps.artifacts.outputs.universal_apk }}
             latest.json
