@@ -46,7 +46,5 @@ adb push ~/Documents/webapps/. /sdcard/Android/data/com.zpb.waframe/files/Docume
 
 - [docs/architecture.md](docs/architecture.md) — 架构与关键机制
 - [docs/build.md](docs/build.md) — 构建命令与已知陷阱
-- [docs/backlog.md](docs/backlog.md) — 搁置项
-- [docs/ui.md](docs/ui.md) — 启动页设计
 - [docs/studio.md](docs/studio.md) — 内置编辑器
 - [docs/debug.md](docs/debug.md) — 调试浮层与错误页
