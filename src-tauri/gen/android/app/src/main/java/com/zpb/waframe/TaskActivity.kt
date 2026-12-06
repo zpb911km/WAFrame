@@ -240,6 +240,7 @@ class TaskActivity : AppCompatActivity() {
         // 任务窗口没有 Tauri 运行时 -> 没有 fs/dialog/opener 插件。
         // 原生桥只补 webapps 里真正用到的那部分（见 assets/waframe_bridge.js）。
         webView.addJavascriptInterface(WebAppBridge(this, appName), "__waframeNative")
+        webView.addJavascriptInterface(UpdateInstaller(this), "__wfUpdateHost")
 
         // 关键：卡片被切到后台后，渲染进程（sandboxed_process）默认是 RENDERER_PRIORITY_WAIVED，
         // 各家 ROM 的省电策略会在 2 秒内直接把它杀掉 —— 用户切回来就是「白屏 + 页面重载 + 状态全丢」。
