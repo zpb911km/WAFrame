@@ -401,16 +401,19 @@ ${title}
   esac
 }
 
-# ── release: 发布（打 tag + 推送）──
-cmd_release() {
-  load_state
-  if [[ "$state" != "$STATE_MERGED" ]]; then
-    err "发布需要工作流处于 merged 状态（先完成 issue 工作流）"
-    exit 1
-  fi
+# ── bump_version: 同步版本号到三个文件 ──
+bump_version() {
+  local new_ver="$1"
+  sed -i "s/\"version\": \"[0-9.]*\"/\"version\": \"${new_ver}\"/" package.json
+  sed -i "s/\"version\": \"[0-9.]*\"/\"version\": \"${new_ver}\"/" src-tauri/tauri.conf.json
+  sed -i "s/^version = \"[0-9.]*\"/version = \"${new_ver}\"/" src-tauri/Cargo.toml
+  ok "版本号已同步 → ${new_ver}"
+}
 
-  info "发布新版本..."
-
+# ── publish: 发布（打 tag + 推送 + 等待 Release）──
+# 可独立使用（无需 issue 工作流状态），也可从 release 命令调用
+cmd_publish() {
+  local bump_type="${1:-patch}"
   local latest_tag
   latest_tag="$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")"
   local major minor patch
@@ -418,33 +421,76 @@ cmd_release() {
   minor="$(echo "$latest_tag" | sed 's/v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)/\2/')"
   patch="$(echo "$latest_tag" | sed 's/v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)/\3/')"
 
-  if [[ "$type" == "feat" ]]; then
-    minor=$((minor + 1))
-    patch=0
-  else
-    patch=$((patch + 1))
-  fi
+  case "$bump_type" in
+    major) major=$((major + 1)); minor=0; patch=0 ;;
+    minor) minor=$((minor + 1)); patch=0 ;;
+    patch) patch=$((patch + 1)) ;;
+    *) err "未知 bump 类型: $bump_type（用 major/minor/patch）"; exit 1 ;;
+  esac
   local new_tag="v${major}.${minor}.${patch}"
 
-  info "版本: $latest_tag → $new_tag"
+  info "版本: $latest_tag → $new_tag (bump: $bump_type)"
 
-  sed -i "s/\"version\": \"[0-9.]*\"/\"version\": \"${new_tag#v}\"/" package.json
-  sed -i "s/\"version\": \"[0-9.]*\"/\"version\": \"${new_tag#v}\"/" src-tauri/tauri.conf.json
-  sed -i "s/^version = \"[0-9.]*\"/version = \"${new_tag#v}\"/" src-tauri/Cargo.toml
+  bump_version "${new_tag#v}"
 
   git add -A
   git commit -m "chore(release): 版本号 → ${new_tag}"
-  WAFRAME_HOOKS=0 git push origin main 2>&1
 
+  # 走 PR 推 main（遵守分支保护）
+  local rel_branch="release/${new_tag}"
+  git checkout -b "$rel_branch"
+  git push origin "$rel_branch" 2>&1
+  local pr_output
+  pr_output="$(gh pr create --title "chore(release): ${new_tag}" --body "版本号同步至 ${new_tag}" --base main --head "$rel_branch" 2>&1)" || true
+  local pr_num
+  pr_num="$(echo "$pr_output" | grep -oP 'pull/\K[0-9]+' | head -1)"
+  if [[ -z "$pr_num" ]]; then
+    pr_num="$(gh pr list --head "$rel_branch" --json number --jq '.[0].number' 2>/dev/null || echo "0")"
+  fi
+
+  info "等待 PR #${pr_num:-?} CI..."
+  local max_wait=300 waited=0
+  while [[ $waited -lt $max_wait ]]; do
+    local fail pending
+    fail="$(gh pr checks "$pr_num" --json bucket 2>/dev/null | jq '[.[] | select(.bucket=="fail")] | length' 2>/dev/null || echo "1")"
+    pending="$(gh pr checks "$pr_num" --json bucket 2>/dev/null | jq '[.[] | select(.bucket=="pending")] | length' 2>/dev/null || echo "1")"
+    [[ "$fail" -gt 0 ]] && { err "CI 失败"; exit 1; }
+    [[ "$pending" -eq 0 ]] && break
+    printf "  等待... (%ds)\n" "$waited"; sleep 10; waited=$((waited + 10))
+  done
+
+  info "合并 PR #${pr_num:-?}..."
+  gh pr merge "$pr_num" --merge --delete-branch 2>&1 || { err "合并失败"; exit 1; }
+  git checkout main 2>/dev/null || true
+  git pull origin main 2>/dev/null || true
+
+  info "打 tag ${new_tag}..."
   git tag "$new_tag"
-  WAFRAME_HOOKS=0 git push origin "$new_tag" 2>&1
+  git push origin "$new_tag" 2>&1
 
-  ok "tag $new_tag 已推送，Release workflow 已触发"
-  echo ""
-  info "发布完成"
+  info "等待 Release workflow..."
+  local run_id
+  run_id="$(gh run list --workflow=Release --branch "$new_tag" --json databaseId --jq '.[0].databaseId' 2>/dev/null || echo "")"
+  if [[ -n "$run_id" ]]; then
+    gh run watch "$run_id" --exit-status 2>&1 || { err "Release workflow 失败"; exit 1; }
+  fi
+
+  ok "发布完成: ${new_tag}"
   log "Release: https://github.com/${REPO}/releases/tag/${new_tag}"
-  echo ""
-  log "清理状态: scripts/issue-flow.sh abort"
+}
+
+# ── release: 发布（由 issue 工作流触发）──
+cmd_release() {
+  load_state
+  if [[ "$state" != "$STATE_MERGED" ]]; then
+    err "发布需要工作流处于 merged 状态（先完成 issue 工作流）"
+    exit 1
+  fi
+  local bump_type="patch"
+  [[ "$type" == "feat" ]] && bump_type="minor"
+  cmd_publish "$bump_type"
+  cleanup_state
+  ok "工作流状态已清理"
 }
 
 # ── status: 查看当前状态 ──
@@ -480,6 +526,7 @@ case "${1:-}" in
   next)    cmd_next ;;
   done)    cmd_done ;;
   release) cmd_release ;;
+  publish)  cmd_publish "${2:-patch}" ;;
   status)  cmd_status ;;
   abort)   cmd_abort ;;
   *)
@@ -493,7 +540,8 @@ WAFrame Issue 驱动工作流 — 状态机
   start <issue>     启动工作流（拉取 issue + 建分支）
   next              告诉下一步该做什么
   done              标记当前步骤完成，推进状态
-  release           发布（打 tag + 推送，触发 Release）
+  release           发布（由 issue 工作流触发，feat→minor / fix→patch）
+  publish [type]    独立发布（major/minor/patch，默认 patch）
   status            查看当前状态
   abort             中止工作流
 
@@ -505,6 +553,10 @@ WAFrame Issue 驱动工作流 — 状态机
   # 合并后停住，等你决定是否发布
   scripts/issue-flow.sh release           # 需要发布时手动触发
   scripts/issue-flow.sh abort             # 清理状态
+
+独立发布（无需 issue）:
+  scripts/issue-flow.sh publish patch     # 发补丁版
+  scripts/issue-flow.sh publish minor     # 发功能版
 
 跨会话恢复:
   scripts/issue-flow.sh status            # 查看状态

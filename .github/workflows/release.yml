@@ -79,7 +79,7 @@ jobs:
           {
             "version": "${GITHUB_REF_NAME}",
             "version_code": $VERSION_CODE,
-            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${UNIVERSAL_NAME}"
+            "apk_url": "https://github.com/zpb911km/WAFrame/releases/download/${GITHUB_REF_NAME}/${universal_apk}"
           }
           JSON
           cat latest.json
