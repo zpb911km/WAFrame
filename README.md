@@ -14,6 +14,8 @@ Android 应用：把 `Documents/webapps` 下的 HTML 小应用变成系统任务
 - 卡片内 origin 隔离（`https://<hex>.waframe.local/`），localStorage 互不串
 - 内置编辑器（✎）：浏览/改源码/保存/改名/删除
 - 粘贴新建（📋）：贴网址→跳转型页面，贴 HTML→原样落盘
+- 关于页（ⓘ 左上角图标）：版本信息、GitHub 仓库、手动检查更新
+- 端侧自动更新：直连 GitHub Release，大陆不可用时 ghproxy 镜像回退；检查不阻塞首屏
 - 卡片调试浮层：console/异常/CSP 捕获，release 包可用
 - 存储管理：跨应用查看/导出/导入 localStorage
 

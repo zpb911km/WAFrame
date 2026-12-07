@@ -181,14 +181,129 @@ svg {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background: var(--primary);
-  color: var(--on-primary);
-  /* MD3 里 44dp 圆角容器 + 单色填充，不用渐变重投影 */
+  /* 图标本体是黑底图形：容器反相着色 —— 浅色白底黑图 / 深色黑底白图，
+     字形用 currentColor 自适应，不套主题色（用户要求） */
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--outline-variant);
+}
+
+:root[data-theme="dark"] .brand-mark {
+  background: #000000;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .brand-mark svg {
   width: 26px;
   height: 26px;
+}
+
+/* brand-mark 现在是按钮（点进关于页）：去掉浏览器默认按钮外观 */
+button.brand-mark {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ------------------------------------------------ 关于页（src/about.ts） */
+
+.about {
+  display: grid;
+  gap: 18px;
+}
+
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.about-mark {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  /* 与顶栏 brand-mark 同规则：浅色白底黑图 / 深色黑底白图 */
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--outline-variant);
+}
+
+:root[data-theme="dark"] .about-mark {
+  background: #000000;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.about-mark svg {
+  width: 30px;
+  height: 30px;
+}
+
+.about-name {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.about-tagline {
+  font-size: 13px;
+  color: var(--on-surface-variant);
+  margin-top: 2px;
+}
+
+.about-meta {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.about-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.about-row dt {
+  color: var(--on-surface-variant);
+}
+
+.about-row dd {
+  margin: 0;
+  font-weight: 500;
+  color: var(--on-surface);
+  text-align: right;
+  word-break: break-all;
+}
+
+.about-status {
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+}
+
+.about-status[data-tone="update"] {
+  color: var(--primary);
+  background: var(--primary-container);
+}
+
+.about-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.about-actions .btn {
+  flex: 1;
 }
 
 .brand-text {
@@ -1587,64 +1702,21 @@ textarea.field {
   image-rendering: pixelated;
 }
 
-/* ── 更新横幅 ── */
-.update-banner {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  background: var(--primary, #4b57c8);
-  color: #fff;
-  font-size: 14px;
-  animation: slide-down 0.3s ease;
+/* ── 更新提示：主页图标红点（有新版时 .has-update，见 lib/update.ts） ── */
+button.brand-mark.has-update::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e5484d;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.4);
 }
 
-@keyframes slide-down {
-  from { transform: translateY(-100%); }
-  to { transform: translateY(0); }
-}
-
-.update-text {
-  flex: 1;
-  font-weight: 500;
-}
-
-.update-btn,
-.update-dismiss {
-  border: none;
-  border-radius: 8px;
-  padding: 6px 14px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: opacity 0.15s;
-}
-
-.update-btn {
-  background: rgba(255, 255, 255, 0.25);
-  color: #fff;
-}
-
-.update-btn:hover {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.update-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.update-dismiss {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 16px;
-  padding: 4px 8px;
-}
-
-.update-dismiss:hover {
-  color: #fff;
+/* brand-mark 需要定位上下文才能挂住 ::after 红点 */
+button.brand-mark {
+  position: relative;
 }

@@ -48,11 +48,18 @@
   <body>
     <!-- Material Symbols 图标精灵：内联，零额外请求 -->
     <svg class="sprite" aria-hidden="true" focusable="false">
-      <symbol id="ic-logo" viewBox="0 0 24 24">
-        <rect x="2.5" y="2.5" width="8.5" height="8.5" rx="2.6" />
-        <rect x="13" y="2.5" width="8.5" height="8.5" rx="2.6" opacity=".68" />
-        <rect x="2.5" y="13" width="8.5" height="8.5" rx="2.6" opacity=".68" />
-        <rect x="13" y="13" width="8.5" height="8.5" rx="2.6" />
+      <symbol id="ic-logo" viewBox="0 0 1024 1024">
+        <!-- 应用图标字形（源文件 src-tauri/icons/waframe.svg）：抽象 HTML 文件 <> + 可点击圆点 + 内容线。
+             去掉黑底、currentColor 着色，嵌入主题色圆角容器；黑底原版见图标源文件。 -->
+        <g transform="translate(512, 512)">
+          <rect x="-120" y="-140" width="240" height="280" rx="24" fill="none" stroke="currentColor" stroke-width="12" />
+          <path d="M -60 -40 L -20 0 L -60 40 Z" fill="currentColor" />
+          <path d="M 60 -40 L 20 0 L 60 40 Z" fill="currentColor" />
+          <circle cx="0" cy="0" r="16" fill="currentColor" />
+          <line x1="-80" y1="80" x2="80" y2="80" stroke="currentColor" stroke-width="8" stroke-linecap="round" />
+          <line x1="-80" y1="100" x2="80" y2="100" stroke="currentColor" stroke-width="8" stroke-linecap="round" />
+          <line x1="-80" y1="120" x2="60" y2="120" stroke="currentColor" stroke-width="8" stroke-linecap="round" />
+        </g>
       </symbol>
       <symbol id="ic-search" viewBox="0 0 24 24">
         <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
@@ -110,7 +117,10 @@
     <main class="app">
       <header class="top-bar">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true"><svg><use href="#ic-logo" /></svg></span>
+          <!-- 点图标进关于页（见 src/about.ts）；做成按钮原生就有可访问性 -->
+          <button id="about-btn" class="brand-mark" type="button" title="关于 WAFrame" aria-label="关于 WAFrame">
+            <svg aria-hidden="true"><use href="#ic-logo" /></svg>
+          </button>
           <div class="brand-text">
             <h1 class="brand-title">WAFrame</h1>
             <p id="subtitle" class="brand-subtitle">便携 Web 应用基座</p>
