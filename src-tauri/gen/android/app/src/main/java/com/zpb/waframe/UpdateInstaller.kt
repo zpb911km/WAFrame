@@ -1,14 +1,15 @@
 package com.zpb.waframe
 
-import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -16,10 +17,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 端侧自动更新：检查 GitHub Release → 下载 APK → 调起系统安装器。
+ * 端侧自动更新：检查 GitHub Release → 后台下载 APK（通知栏进度）→ 调起系统安装器。
  *
  * 不走 Tauri 官方 updater 插件（不支持 Android），自研轻量方案。
  * 前端通过 __wfUpdateHost 调用。
+ *
+ * 下载不依赖页面：后台线程下载 + NotificationCompat 进度通知（Android 13+ 运行时
+ * 申请 POST_NOTIFICATIONS），完成自动调系统安装器 —— 下载中可以离开「关于」页。
  *
  * 大陆可用性：github.com 直连时通时断，release 资产域名
  * objects.githubusercontent.com 基本不可达 —— 所以清单（latest.json）
@@ -154,8 +158,9 @@ open class UpdateInstaller(
     }
 
     /**
-     * 下载并安装。apk_url 原样优先；GitHub 直连时镜像前缀依次回退 ——
-     * DownloadManager 自己跟重定向，镜像 URL 直连镜像域名即可。
+     * 下载并安装（关于页调用）。**后台线程下载 + 通知栏进度**，完成自动调系统安装器 ——
+     * 全程不依赖 WebView/页面生命周期：下载中可以随便离开关于页。
+     * 返回 ok=false 时带 error，供页面提示重试。
      */
     @JavascriptInterface
     fun downloadAndInstall(apkUrl: String): String {
@@ -164,69 +169,171 @@ open class UpdateInstaller(
             if (urls.isEmpty()) {
                 return JSONObject().put("ok", false).put("error", "no apk url").toString()
             }
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-
-            // 队列状态：当前下标与 downloadId。接收器在主线程回调，
-            // 失败就推进下标换下一个镜像，全部失败才放弃。
-            val queue = object {
-                var index = 0
-                var downloadId = -1L
+            // Android 13+ 通知需运行时权限：先申请，授权后再开始下载（进度通知）
+            if (Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                permissionCallback = { granted -> beginDownload(urls, notify = granted) }
+                requestPostNotifications()
+                return JSONObject().put("ok", true).put("pending_permission", true).toString()
             }
-            val receiver = object : android.content.BroadcastReceiver() {
-                override fun onReceive(c: Context, intent: Intent) {
-                    val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-                    if (id != queue.downloadId) return
-                    val dm = c.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                    val cursor = dm.query(DownloadManager.Query().setFilterById(id))
-                    if (!cursor.moveToFirst()) {
-                        cursor.close()
-                        Log.e(TAG, "download cursor empty")
-                        return
-                    }
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        val uriStr = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                        cursor.close()
-                        c.unregisterReceiver(this)
-                        installApk(c, Uri.parse(uriStr))
-                        return
-                    }
-                    val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                    cursor.close()
-                    Log.w(TAG, "download failed status=$status reason=$reason, next mirror")
-                    if (queue.index + 1 >= urls.size) {
-                        c.unregisterReceiver(this)
-                        Log.e(TAG, "all download mirrors failed")
-                        return
-                    }
-                    queue.index = queue.index + 1
-                    queue.downloadId = enqueue(c, dm, urls[queue.index])
-                }
-            }
-            // Android 13+ 要求动态注册 receiver 必须显式声明导出标志；
-            // ACTION_DOWNLOAD_COMPLETE 来自系统 DownloadManager，用 NOT_EXPORTED（安全且仍能收到）
-            context.registerReceiver(
-                receiver,
-                android.content.IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-                Context.RECEIVER_NOT_EXPORTED,
-            )
-            queue.downloadId = enqueue(context, dm, urls[0])
-
-            JSONObject().put("ok", true).put("download_id", queue.downloadId).toString()
+            beginDownload(urls, notify = NotificationManagerCompat.from(context).areNotificationsEnabled())
+            JSONObject().put("ok", true).toString()
         } catch (t: Throwable) {
             Log.e(TAG, "downloadAndInstall failed", t)
             JSONObject().put("ok", false).put("error", t.message ?: "unknown").toString()
         }
     }
 
-    private fun enqueue(c: Context, dm: DownloadManager, url: String): Long {
-        val request = DownloadManager.Request(Uri.parse(url)).apply {
-            setTitle("WAFrame 更新")
-            setDescription("正在下载 ${url.substringAfterLast('/')}")
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            setDestinationInExternalFilesDir(c, Environment.DIRECTORY_DOWNLOADS, "waframe-update.apk")
+    /** 通知权限申请结果（MainActivity.onRequestPermissionsResult 回传） */
+    fun onPermissionResult(granted: Boolean) {
+        val cb = permissionCallback
+        permissionCallback = null
+        cb?.invoke(granted)
+    }
+
+    private fun requestPostNotifications() {
+        val act = context as? android.app.Activity
+        if (act == null) {
+            permissionCallback?.invoke(false)
+            permissionCallback = null
+            return
         }
-        return dm.enqueue(request)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                act, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS,
+            )
+        }
+    }
+
+    /** 后台线程下载：镜像依次回退；notify=true 时进度走通知栏 */
+    private fun beginDownload(urls: List<String>, notify: Boolean) {
+        Thread {
+            var lastErr: Throwable? = null
+            for (url in urls) {
+                try {
+                    downloadOne(url, notify)
+                    return@Thread
+                } catch (t: Throwable) {
+                    Log.w(TAG, "download miss: $url (${t.message})")
+                    lastErr = t
+                }
+            }
+            Log.e(TAG, "all download mirrors failed")
+            postEvent("download_failed", lastErr?.message)
+        }.start()
+    }
+
+    /** 下载单个源到 cacheDir/waframe-update.apk，成功即调安装器 */
+    private fun downloadOne(url: String, notify: Boolean) {
+        val outFile = File(context.cacheDir, "waframe-update.apk")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = openDownloadConnection(url)
+            val total = conn.contentLengthLong
+            conn.inputStream.use { input ->
+                outFile.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var read = 0L
+                    var lastPct = -1
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        read += n
+                        if (notify) {
+                            val pct = if (total > 0) ((read * 100) / total).toInt() else -1
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                postProgress(pct, read, total)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn?.disconnect()
+        }
+        if (notify) cancelProgressNotification()
+        installApk(outFile)
+    }
+
+    /** 下载连接：手动跟重定向（最多 5 跳），避免自动跟到不可达的 objects.githubusercontent.com */
+    private fun openDownloadConnection(url: String): HttpURLConnection {
+        var current = url
+        repeat(5) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept-Encoding", "identity")
+                connect()
+            }
+            when (conn.responseCode) {
+                in 200..299 -> return conn
+                in 301..308 -> {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrBlank()) error("redirect without Location @ $current")
+                    current = URL(URL(current), loc).toString()
+                }
+                else -> {
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    error("HTTP $code @ $current")
+                }
+            }
+        }
+        error("too many redirects: $url")
+    }
+
+    /** 进度通知（Android 13+ 权限已授予才显示） */
+    private fun postProgress(pct: Int, read: Long, total: Long) {
+        try {
+            ensureNotificationChannel()
+            val text = if (total > 0) "$pct%" else formatSize(read)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("WAFrame 更新")
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+            if (total > 0) {
+                builder.setProgress(100, pct, false).setContentText("正在下载 $text")
+            } else {
+                builder.setProgress(0, 0, true).setContentText("正在下载…")
+            }
+            notificationManager().notify(NOTIF_ID, builder.build())
+        } catch (t: Throwable) {
+            Log.w(TAG, "progress notification failed", t)
+        }
+    }
+
+    private fun cancelProgressNotification() {
+        try {
+            notificationManager().cancel(NOTIF_ID)
+        } catch (t: Throwable) {
+            Log.w(TAG, "cancel notification failed", t)
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = notificationManager()
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "应用更新", NotificationManager.IMPORTANCE_LOW).apply {
+                        description = "WAFrame 更新下载进度"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun notificationManager() =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun formatSize(bytes: Long): String {
+        val kb = bytes / 1024.0
+        return if (kb < 1024) String.format("%.0f KB", kb) else String.format("%.1f MB", kb / 1024.0)
     }
 
     /** 原 URL 在前，GitHub 直连则镜像前缀依次追加 */
@@ -238,8 +345,7 @@ open class UpdateInstaller(
         return urls
     }
 
-    private fun installApk(context: Context, uri: Uri) {
-        val apkFile = File(uri.path ?: return)
+    private fun installApk(apkFile: File) {
         val apkUri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -254,14 +360,19 @@ open class UpdateInstaller(
         try {
             context.startActivity(intent)
             // 通知前端：安装器已打开（应用随后被替换重启）
-            webView?.let {
-                postResult(it, JSONObject().put("event", "install_opened").toString())
-            }
+            postEvent("install_opened", null)
         } catch (t: Throwable) {
             Log.w(TAG, "install intent failed, may need MIUI permission", t)
-            webView?.let {
-                postResult(it, JSONObject().put("event", "install_failed").put("error", t.message).toString())
-            }
+            postEvent("install_failed", t.message)
+        }
+    }
+
+    /** 通知权限回调（申请结果到达前挂起） */
+    private var permissionCallback: ((Boolean) -> Unit)? = null
+
+    private fun postEvent(event: String, error: String?) {
+        webView?.let {
+            postResult(it, JSONObject().put("event", event).put("error", error ?: "").toString())
         }
     }
 
@@ -270,6 +381,12 @@ open class UpdateInstaller(
         private const val UA = "WAFrame-Updater/1.0 (Android)"
         private const val CONNECT_TIMEOUT = 8000
         private const val READ_TIMEOUT = 8000
+
+        /** POST_NOTIFICATIONS 运行时申请码（MainActivity.onRequestPermissionsResult 匹配用） */
+        const val REQ_POST_NOTIFICATIONS = 4101
+
+        private const val CHANNEL_ID = "waframe_update"
+        private const val NOTIF_ID = 4100
 
         /** 清单地址：GitHub 直连在前（能直连就最快），镜像依次回退 */
         private val MANIFEST_URLS = listOf(

@@ -1,6 +1,7 @@
 /**
- * 端侧自动更新：启动时检查 GitHub Release（原生多源回退），有新版则在
- * 主页图标上显示红点；下载/安装统一在「关于」页完成（不再用横幅）。
+ * 端侧自动更新：启动检查 GitHub Release（原生多源回退）+ 定时轮询 + onResume 补查；
+ * 只在**确切**得知有更新时亮红点（未知/失败不亮）；结果模块级缓存供关于页直显；
+ * 下载走原生后台线程（通知栏进度），完成自动调系统安装器。
  *
  * 线程模型：原生 checkUpdate() 立即返回（queued），网络在原生后台线程跑，
  * 结果经 window.__onWfUpdateResult(json) 回传 —— 不阻塞首屏。
@@ -30,15 +31,29 @@ declare global {
   }
 }
 
-/** 结果处理器：启动检查默认走红点；关于页手动检查时临时替换 */
-let resultHandler: (info: UpdateInfo) => void = showUpdateDot;
+/** 默认结果处理器（启动轮询用）：仅当**确切**得知有更新才亮红点；未知/失败一律不亮 */
+let resultHandler: (info: UpdateInfo) => void = (info) => {
+  if (info.has_update && !info.error) showUpdateDot();
+  else hideUpdateDot();
+};
+
+/** 恢复默认处理器（关于页手动检查后调回，避免临时处理器残留给后续轮询） */
+export function resetResultHandler(): void {
+  resultHandler = (info) => {
+    if (info.has_update && !info.error) showUpdateDot();
+    else hideUpdateDot();
+  };
+}
 
 /** 启动时检查更新（不阻塞首屏；有新版 → 图标红点） */
 export function checkForUpdate(handler?: (info: UpdateInfo) => void): void {
   const host = window.__wfUpdateHost;
   if (!host) return; // 非 Android 环境，静默跳过
 
-  if (handler) resultHandler = handler;
+  if (handler) resultHandler = (info) => {
+    handler(info);
+    resetResultHandler(); // 本次结果送达后立刻恢复默认，避免临时处理器残留给轮询
+  };
 
   try {
     host.checkUpdate(); // 立即返回，结果异步回传
@@ -56,6 +71,14 @@ export function checkForUpdate(handler?: (info: UpdateInfo) => void): void {
   }
 }
 
+/** 最近一次**成功**的检查结果（失败/未知不缓存，关于页据此直显） */
+let cachedUpdate: UpdateInfo | null = null;
+
+/** 读取缓存结果：null = 尚未成功获取过源信息 */
+export function getCachedUpdate(): UpdateInfo | null {
+  return cachedUpdate;
+}
+
 /** 结果入口：原生后台线程完成后调用 */
 export function handleUpdateResult(json: string): void {
   let info: UpdateInfo;
@@ -70,12 +93,43 @@ export function handleUpdateResult(json: string): void {
     installListener?.(info.event, info.error);
     return;
   }
+  // 成功结果先落缓存（失败不覆盖旧缓存），再送处理器
+  if (!info.error) cachedUpdate = info;
   // 错误也送处理器：关于页要显示「检查失败」；默认处理器（红点）自行忽略
   if (info.error) {
     resultHandler({ ...info, has_update: false });
     return;
   }
   resultHandler(info);
+}
+
+/** 定时轮询：intervalMs 毫秒查一次（默认 5 分钟）。WebView 存活期内有效 */
+let pollingTimer: number | null = null;
+
+export function startUpdatePolling(intervalMs = 5 * 60 * 1000): void {
+  if (pollingTimer !== null) return; // 已启动
+  pollingTimer = window.setInterval(() => {
+    const host = window.__wfUpdateHost;
+    if (host) {
+      try {
+        host.checkUpdate();
+      } catch (e) {
+        console.warn("update poll error:", e);
+      }
+    }
+  }, intervalMs);
+}
+
+/** 立即补查一次（应用 onResume 时由原生调用） */
+export function pollUpdateNow(): void {
+  const host = window.__wfUpdateHost;
+  if (host) {
+    try {
+      host.checkUpdate();
+    } catch (e) {
+      console.warn("update poll error:", e);
+    }
+  }
 }
 
 /** 安装事件监听（关于页下载流程用；install_opened / install_failed） */
@@ -98,8 +152,8 @@ export function hideUpdateDot(): void {
 }
 
 /**
- * 下载并安装（关于页调用）。DownloadManager 在原生侧排队，
- * 成功后原生直接调起系统安装器（应用随后被替换重启）。
+ * 下载并安装（关于页调用）。原生后台线程下载（通知栏进度），
+ * 完成后自动调起系统安装器（应用随后被替换重启）—— 不需停留在本页。
  * 返回 ok=false 时带 error，供页面提示重试。
  */
 export function downloadUpdate(apkUrl: string): { ok: boolean; error?: string } {

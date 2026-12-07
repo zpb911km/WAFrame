@@ -5,8 +5,8 @@
  * 不引 UI 框架（docs/architecture.md 第 6 节的无框架约定）。
  *
  * 内容三块：本地版本（原生 BuildConfig）、GitHub 仓库、手动检查更新。
- * 手动检查复用 lib/update 的同一条链路（原生后台线程 + 回调）；
- * 有新版时主页图标亮红点，下载/安装在本页完成（系统安装器接管）。
+ * 打开即读 lib/update 的缓存结果直显（启动轮询已备好，进页零等待）；
+ * 有新版直接给下载按钮，下载走原生后台线程 + 通知栏进度，完成自动调系统安装器。
  */
 
 import { openSheet, toast } from "./lib/ui";
@@ -14,6 +14,7 @@ import { pushBackHandler } from "./lib/back";
 import {
   checkForUpdate,
   downloadUpdate,
+  getCachedUpdate,
   hideUpdateDot,
   setInstallListener,
   showUpdateDot,
@@ -86,6 +87,37 @@ export function openAbout(): void {
     statusEl.dataset.tone = tone;
   };
 
+  /** 把检查结果渲染到页面（有更新→直接给下载；无更新→已是最新；失败→提示重试） */
+  const renderUpdateResult = (info: UpdateInfo) => {
+    if (info.error) {
+      setStatus("检查失败，稍后再试", "error");
+      return;
+    }
+    if (!info.has_update) {
+      downloadBtn.hidden = true;
+      hideUpdateDot(); // 复查无更新：撤掉可能残留的红点
+      setStatus(`已是最新版本（${info.latest_version || "当前"}）`);
+      return;
+    }
+    // 有新版：直接给下载按钮（后台下载+通知栏进度，不需要守在页面）
+    showUpdateDot();
+    downloadBtn.hidden = false;
+    downloadBtn.dataset.apkUrl = info.apk_url;
+    downloadBtn.textContent = `下载更新 ${info.latest_version}`;
+    setStatus(`发现新版本 ${info.latest_version}（当前 ${info.local_version}）`, "update");
+  };
+
+  // 打开即读缓存：启动轮询已把结果备好，进页零等待直显；
+  // 缓存未就绪（首次冷启动）才显示检查中并现场查一次
+  const cached = getCachedUpdate();
+  if (cached) {
+    renderUpdateResult(cached);
+  } else {
+    checkBtn.disabled = true;
+    setStatus("正在检查更新…");
+    checkForUpdate(renderUpdateResult);
+  }
+
   checkBtn.addEventListener("click", () => {
     checkBtn.disabled = true;
     downloadBtn.hidden = true;
@@ -93,22 +125,7 @@ export function openAbout(): void {
     // 原生立即返回，结果经 __onWfUpdateResult → handleUpdateResult 送达
     checkForUpdate((info: UpdateInfo) => {
       checkBtn.disabled = false;
-      if (info.error) {
-        setStatus("检查失败，稍后再试", "error");
-        return;
-      }
-      if (!info.has_update) {
-        downloadBtn.hidden = true;
-        hideUpdateDot(); // 手动复查无更新：撤掉可能残留的红点
-        setStatus(`已是最新版本（${info.latest_version || "当前"}）`);
-        return;
-      }
-      // 有新版：下载按钮承接下载/安装（系统安装器随后接管，应用重启）
-      showUpdateDot(); // 启动检查失败但手动查到：补上红点
-      downloadBtn.hidden = false;
-      downloadBtn.dataset.apkUrl = info.apk_url;
-      downloadBtn.textContent = `下载更新 ${info.latest_version}`;
-      setStatus(`发现新版本 ${info.latest_version}（当前 ${info.local_version}）`, "update");
+      renderUpdateResult(info);
     });
   });
 

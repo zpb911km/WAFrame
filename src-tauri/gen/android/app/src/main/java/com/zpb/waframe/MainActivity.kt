@@ -37,6 +37,9 @@ class MainActivity : TauriActivity() {
   /** 我们自己那条返回回调（leaveApp 里要临时关掉它，否则 onBackPressed 会递归回来） */
   private var backCallback: OnBackPressedCallback? = null
 
+  /** 更新桥引用：通知权限结果要回传给它（Android 13+ 下载进度通知需要） */
+  private var updateBridge: UpdateBridge? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     Log.i("WAF", "MainActivity onCreate")
     super.onCreate(savedInstanceState)
@@ -86,6 +89,20 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** Android 13+ 通知权限申请结果：回传给更新桥决定是否显示进度通知 */
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == UpdateInstaller.REQ_POST_NOTIFICATIONS) {
+      val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+      Log.i("WAF", "post notifications permission: $granted")
+      updateBridge?.onPermissionResult(granted)
+    }
+  }
+
   override fun onResume() {
     super.onResume()
     // 本机 ROM 切后台会销毁 Activity（见 onDestroy），回来时是**新实例**，
@@ -106,6 +123,15 @@ class MainActivity : TauriActivity() {
         }
       } catch (t: Throwable) {
         Log.w("WAF", "back: resume sync failed", t)
+      }
+    }
+
+    // 更新补查：切回前台时查一次（红点随时保持最新；JS 定时器在挂起期间不可靠）
+    wv.post {
+      try {
+        wv.evaluateJavascript("window.__wfPollUpdateNow ? window.__wfPollUpdateNow() : null", null)
+      } catch (t: Throwable) {
+        Log.w("WAF", "update poll on resume failed", t)
       }
     }
   }
@@ -202,7 +228,9 @@ class MainActivity : TauriActivity() {
     if (hostWebView === wv) return
     wv.addJavascriptInterface(BackHost(), "__wfBackHost")
     // 更新桥要拿 WebView 引用：checkUpdate 在后台线程跑，结果经它 evaluateJavascript 回传
-    wv.addJavascriptInterface(UpdateBridge(wv), "__wfUpdateHost")
+    val bridge = UpdateBridge(wv)
+    updateBridge = bridge
+    wv.addJavascriptInterface(bridge, "__wfUpdateHost")
     hostWebView = wv
     Log.i("WAF", "back: __wfBackHost attached")
     wv.post {
