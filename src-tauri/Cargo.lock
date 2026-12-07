@@ -4799,7 +4799,7 @@ dependencies = [
 
 [[package]]
 name = "waframe"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "dirs 5.0.1",
  "serde",
