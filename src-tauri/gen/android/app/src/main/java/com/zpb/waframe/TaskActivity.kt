@@ -208,6 +208,10 @@ class TaskActivity : AppCompatActivity() {
     // 打开卡片那一刻应用入口文件（index.html / 单文件应用本体）的修改时间。
     // onResume 时对一下：文件被改过就带防缓存参数重载，否则编辑器保存后切回卡片还是老页面。
     private var loadedDocMs = 0L
+    // 当前页面 URL 自跟踪。HyperOS 上 webView.url 恒为 null（实测坐实的坑），
+    // onResume 的 mtime 检测因此静默失效 —— issue「跳转缓存」的根因之一。
+    // 改由导航回调（shouldInterceptRequest 主文档 + onPageStarted）维护，不依赖 getter。
+    private var currentUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -240,7 +244,7 @@ class TaskActivity : AppCompatActivity() {
         // 任务窗口没有 Tauri 运行时 -> 没有 fs/dialog/opener 插件。
         // 原生桥只补 webapps 里真正用到的那部分（见 assets/waframe_bridge.js）。
         webView.addJavascriptInterface(WebAppBridge(this, appName), "__waframeNative")
-        webView.addJavascriptInterface(UpdateInstaller(this), "__wfUpdateHost")
+        webView.addJavascriptInterface(UpdateInstaller(this, webView), "__wfUpdateHost")
 
         // 关键：卡片被切到后台后，渲染进程（sandboxed_process）默认是 RENDERER_PRIORITY_WAIVED，
         // 各家 ROM 的省电策略会在 2 秒内直接把它杀掉 —— 用户切回来就是「白屏 + 页面重载 + 状态全丢」。
@@ -262,10 +266,22 @@ class TaskActivity : AppCompatActivity() {
             setGeolocationEnabled(true)
             // 页面自身是 https origin，但部分应用会加载 http:// 的 CDN / 自建云同步脚本
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            cacheMode = WebSettings.LOAD_DEFAULT
+            // 跳过 HTTP 磁盘缓存：所有请求（含跳转到的外部目标站）每次都从网络取最新。
+            // 背景：跳转型应用（如探测页）跳到外部站点后，目标页响应走真实网络栈会被
+            // Chromium HTTP cache 缓存——服务器不发 Cache-Control 时按 Last-Modified 启发式
+            // 缓存很久（用户实测「非常古老的版本」）。本地虚拟域名资源走 shouldInterceptRequest，
+            // 本来就不进 HTTP 缓存，不受此设置影响。cookie/localStorage/IndexedDB 也不受影响。
+            cacheMode = WebSettings.LOAD_NO_CACHE
         }
 
         webView.webViewClient = object : WebViewClient() {
+            /** 每次主文档导航提交时记 URL：外部跳转（探测页 → 目标站）也走这里，
+             *  不依赖 HyperOS 上恒为 null 的 webView.url getter */
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (url != null) currentUrl = url
+            }
+
             /** 页面就绪后再回灌通知点击：冷启动时 evaluateJavascript 太早会打空 */
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
@@ -283,6 +299,7 @@ class TaskActivity : AppCompatActivity() {
                 val host = url.host ?: return null
                 if (!host.endsWith(HOST_SUFFIX)) return null // 外部资源交给网络栈
                 val app = appFromHost(host) ?: return null
+                if (request.isForMainFrame) currentUrl = url.toString()
                 val rel = (url.path ?: "/").trimStart('/').ifEmpty { "index.html" }
                 val served = serveAsset(app, rel)
                 // 主文档拿不到（应用被删、目录里没有 index.html、文件被改名）：
@@ -468,15 +485,23 @@ class TaskActivity : AppCompatActivity() {
         // 冷恢复：进程被杀后重新进来，回到上次的 URL
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val remembered = if (savedInstanceState == null) prefs.getString("url:$taskId", null) else null
+        // 记住的 URL 是外链（跳转型应用已跳到目标站）而入口文件在那之后又被改过：
+        // 直接恢复旧外链 = 展示旧跳转目标，入口页根本不会被重新加载（issue「跳转缓存」根因之二）。
+        // 此时改从入口页重新进入，让页面重新探测/计算新目标。
+        val rememberedStale = remembered != null &&
+            !remembered.contains(HOST_SUFFIX) &&
+            appEntryMs(appName) > prefs.getLong("urlms:$taskId", 0L)
         // 冷启动（点通知时卡片不在后台）：通知 tag 随 intent 进来，先记下，等页面加载完再回灌 onclick
         pendingNotifyTag = intent.getStringExtra(EXTRA_NOTIFY_TAG)
         // 记下入口文件此刻的修改时间：onResume 时文件被改过就重载（防"编辑后切回卡片还是老页面"）
         loadedDocMs = appEntryMs(appName)
-        if (remembered != null) {
+        if (remembered != null && !rememberedStale && !isEntryLevelUrl(remembered)) {
             webView.loadUrl(remembered)
         } else {
-            // 初始加载也带防缓存参数：个别 WebView 实现连 no-cache 头都敢缓存主文档
-            webView.loadUrl("https://${hostFor(appName)}/?_=${loadedDocMs}")
+            // 入口页一律 path-bust：/_e/<入口mtime> 使缓存键（path）必然变化。
+            // 实测：该 WebView 的缓存按 URL path 键控、查询参数 bust 无效（等价于「改名才有效」），
+            // path 变化是唯一可靠的绕缓存手段，且旧缓存条目自然作废（卸载保留数据也无害）。
+            webView.loadUrl(entryUrl(appName))
         }
     }
 
@@ -779,7 +804,10 @@ class TaskActivity : AppCompatActivity() {
             // 早期只记虚拟域名，导致 408学习 这类会跳外链的应用冷恢复后回到首页而不是原页）。
             if ((it.startsWith("https://") || it.startsWith("http://")) && it != "about:blank") {
                 getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString("url:$taskId", it).apply()
+                    .putString("url:$taskId", it)
+                    // 同一刻记入口文件 mtime：冷恢复时据此判断「记住的外链是否已过时」
+                    .putLong("urlms:$taskId", appEntryMs(appName))
+                    .apply()
             }
         }
     }
@@ -788,18 +816,20 @@ class TaskActivity : AppCompatActivity() {
         super.onResume()
         webView.onResume()
         // 卡片在后台时文件被编辑过：清缓存后重载。
-        // 查询参数 bust 不可靠——WebView 按 path 缓存，?_=xxx 不生效（实测确认）。
-        val current = webView.url
+        // 该 WebView 的缓存按 URL path 键控（查询参数 bust 无效，实测确认），
+        // 入口页一律走 path-bust（/_e/<mtime>，path 必然变化）。currentUrl 来自导航回调自跟踪，
+        // 不依赖 HyperOS 上恒为 null 的 webView.url。
+        val current = currentUrl
         val now = appEntryMs(appName)
         if (current != null && now > loadedDocMs) {
             loadedDocMs = now
             webView.clearCache(true)
-            if (current.contains(HOST_SUFFIX)) {
-                // 仍在虚拟域名上（应用内子页面）：重载当前页，位置不变内容最新
+            if (current.contains(HOST_SUFFIX) && !isEntryLevelUrl(current)) {
+                // 仍在虚拟域名子页面：重载当前页，位置不变内容最新
                 webView.loadUrl(current)
             } else {
-                // 已跳到外部站点（跳转型应用）：重载入口页，重新走 meta refresh 到新目标
-                webView.loadUrl("https://${hostFor(appName)}/?_=$now")
+                // 入口页或已跳外链：path-bust 重进入口页，重新走跳转逻辑（条件跳转重新探测）
+                webView.loadUrl(entryUrl(appName))
             }
         }
     }
@@ -814,6 +844,18 @@ class TaskActivity : AppCompatActivity() {
         } catch (e: Exception) {
             0L
         }
+    }
+
+    /** 入口页 path-bust URL：https://<host>/_e/<入口mtime>。
+     *  实测该 WebView 的缓存按 URL path 键控（查询参数 bust 无效，等价于「改名才有效」），
+     *  path 随内容 mtime 变化 → 缓存键必然 miss；旧版本遗留的缓存条目自然作废。 */
+    private fun entryUrl(app: String): String =
+        "https://${hostFor(app)}/_e/${appEntryMs(app)}"
+
+    /** URL 是否停留在应用入口级（/ 或 /index.html 或 bust 形式 /_e/<ms>）；子页面不算 */
+    private fun isEntryLevelUrl(url: String): Boolean {
+        val path = Uri.parse(url).path ?: return false
+        return path == "/" || path == "/index.html" || path.startsWith("/_e/")
     }
 
     override fun onDestroy() {
@@ -1140,16 +1182,21 @@ class TaskActivity : AppCompatActivity() {
     private fun serveAsset(app: String, rel: String): WebResourceResponse? {
         if (rel == BRIDGE_URL) return serveAssetScript(BRIDGE_ASSET)
         if (rel == DEBUG_URL) return serveAssetScript(DEBUG_ASSET)
+        // path-bust 前缀剥离：/_e/<mtime>（入口）与 /_e/<mtime>/<rel>（子资源）
+        val realRel = if (rel.startsWith("_e/")) {
+            val rest = rel.removePrefix("_e/")
+            if (rest.all { it.isDigit() }) "index.html" else rest
+        } else rel
         return try {
             val webapps = webappsRoot(this).canonicalFile
             val appEntry = File(webapps, app).canonicalFile
             // 目录应用 -> 在其内部找；单文件应用 -> 在其同级目录找
             val base = if (appEntry.isDirectory) appEntry else appEntry.parentFile ?: return null
-            val target = File(base, rel).canonicalFile
+            val target = File(base, realRel).canonicalFile
             if (!target.path.startsWith(base.path)) return null // 防路径穿越
             val file = if (target.isDirectory) File(target, "index.html") else target
             if (!file.isFile) {
-                if (!appEntry.isDirectory && rel == "index.html") return serveFile(appEntry)
+                if (!appEntry.isDirectory && realRel == "index.html") return serveFile(appEntry)
                 return null
             }
             serveFile(file)
