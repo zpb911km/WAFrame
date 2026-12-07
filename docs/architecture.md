@@ -58,3 +58,14 @@ webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
 Vite + 原生 TS，无框架。`plugin-fs` 读 `Documents/webapps` 列表。唯一出口：`invoke("open_task", {app, newCard})` → `TaskPlugin` → `TaskActivity.open()`。
 
 桌面只用于预览启动器列表 UI，`open_task` 无桌面实现。
+
+顶栏 brand-mark（新 SVG 卡片图标）点进关于页（`src/about.ts`）：本地版本（`__wfUpdateHost.getLocalVersion()` → BuildConfig）、GitHub 仓库（`plugin-opener` 拉起浏览器）、手动检查更新。浮层走 `openSheet`，返回键经 `lib/back` 登记一层。
+
+## 端侧更新
+
+`UpdateInstaller.kt`（`__wfUpdateHost`）：查 GitHub Release 的 `latest.json` → 有新版则前端弹横幅 → 用户确认 → DownloadManager 下载 APK → FileProvider 调起系统安装。
+
+两条硬约束：
+
+- **线程**：`checkUpdate()` 是 `@JavascriptInterface`（WebView 线程），必须立即返回；网络放后台线程，结果经 `evaluateJavascript` 回传 `window.__onWfUpdateResult`。
+- **大陆可用性**：github.com 直连不稳、release 资产域名基本不可达。清单走「GitHub 直连 + ghproxy 镜像前缀」多源依次尝试；APK 下载同样镜像回退（`downloadCandidates`）。GitHub 只当发布源，不当唯一分发源。

@@ -6,7 +6,8 @@ import { REDIRECT_MARK } from "./lib/text";
 import { loadOrderedApps } from "./lib/apps";
 import { readIconMap } from "./lib/icons";
 import { installBackBridge } from "./lib/back";
-import { checkForUpdate } from "./lib/update";
+import { checkForUpdate, handleUpdateResult } from "./lib/update";
+import { openAbout } from "./about";
 
 interface WebApp {
   name: string;
@@ -25,6 +26,10 @@ document.addEventListener("DOMContentLoaded", () => {
   // 0) 先把返回键入口种好：在此之前原生那边"没东西可退"，按返回就是退出应用。
   //    必须在任何界面打开之前装，否则第一层打开时的同步会落空。
   installBackBridge();
+
+  // 更新结果回调：原生 checkUpdate 在后台线程跑，完成后经这里送达（回调式，不阻塞首屏）
+  (window as unknown as { __onWfUpdateResult?: (json: string) => void }).__onWfUpdateResult = (json) =>
+    handleUpdateResult(json);
 
   // 异步检查更新（不阻塞首屏）
   checkForUpdate();
@@ -89,6 +94,11 @@ document.addEventListener("DOMContentLoaded", () => {
  * 依赖 WebView 历史，切后台再回来会失效（历史没了），已废弃。
  */
 function mountManageEntry() {
+  // 关于页入口：brand-mark 本身就是按钮，这里只接点击
+  document.getElementById("about-btn")?.addEventListener("click", () => {
+    openAbout();
+  });
+
   document.getElementById("studio-btn")?.addEventListener("click", () => {
     openStudio(() => {
       // 关闭时把列表刷新一遍：编辑器可能改了名、删了文件
