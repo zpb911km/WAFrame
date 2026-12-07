@@ -203,7 +203,13 @@ open class UpdateInstaller(
                     queue.downloadId = enqueue(c, dm, urls[queue.index])
                 }
             }
-            context.registerReceiver(receiver, android.content.IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+            // Android 13+ 要求动态注册 receiver 必须显式声明导出标志；
+            // ACTION_DOWNLOAD_COMPLETE 来自系统 DownloadManager，用 NOT_EXPORTED（安全且仍能收到）
+            context.registerReceiver(
+                receiver,
+                android.content.IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
             queue.downloadId = enqueue(context, dm, urls[0])
 
             JSONObject().put("ok", true).put("download_id", queue.downloadId).toString()
