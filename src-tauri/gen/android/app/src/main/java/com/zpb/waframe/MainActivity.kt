@@ -1,5 +1,6 @@
 package com.zpb.waframe
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
@@ -9,6 +10,15 @@ import androidx.activity.OnBackPressedCallback
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : TauriActivity() {
+
+  companion object {
+    // 与 TaskActivity.REQ_IMAGE_PICK 同值：requestCode 只是透传的 int，两个 Activity 各认各的
+    private const val REQ_IMAGE_PICK = 0x7A22
+    /** 图片选择器返回后 resolve 的 invoke 引用（静态持有：ROM 销毁重建 Activity 后仍可处理） */
+    @Volatile
+    var pendingImageInvoke: app.tauri.plugin.Invoke? = null
+  }
+
   /**
    * 前端报告"现在还有没有界面层可以退"（见 src/lib/back.ts）。
    *
@@ -31,6 +41,49 @@ class MainActivity : TauriActivity() {
     Log.i("WAF", "MainActivity onCreate")
     super.onCreate(savedInstanceState)
     installBackNavigation()
+  }
+
+  /**
+   * 图片选择器（「固定到桌面」/「相册图标」的选图）结果处理。
+   *
+   * 为什么在 MainActivity 而不是 TaskActivity：
+   *   TaskPlugin 注册在 MainActivity 上，pickImage 拿到的就是 MainActivity，
+   *   旧实现却把 invoke 塞进 `(activity as? TaskActivity)?.pendingImageInvoke` ——
+   *   cast 恒为 null，invoke 无人 resolve，前端 await invoke("pick_image") 永久挂起，
+   *   表现为「从相册选图后应用卡死，只能杀后台」。结果处理必须跟启动者同一个 Activity。
+   */
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != REQ_IMAGE_PICK) return
+    val inv = pendingImageInvoke ?: run {
+      Log.w("WAF", "image pick result with no pending invoke")
+      return
+    }
+    pendingImageInvoke = null
+    val out = app.tauri.plugin.JSObject()
+    if (resultCode != android.app.Activity.RESULT_OK || data?.data == null) {
+      out.put("dataUrl", "")
+      inv.resolve(out)
+      return
+    }
+    try {
+      val uri = data.data!!
+      contentResolver.openInputStream(uri)?.use { input ->
+        val bytes = input.readBytes()
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bmp != null) {
+          val png = java.io.ByteArrayOutputStream()
+          bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+          val b64 = android.util.Base64.encodeToString(png.toByteArray(), android.util.Base64.NO_WRAP)
+          out.put("dataUrl", "data:image/png;base64,$b64")
+        } else {
+          out.put("dataUrl", "")
+        }
+      } ?: out.put("dataUrl", "")
+      inv.resolve(out)
+    } catch (e: Exception) {
+      inv.reject(e.message ?: "image pick failed")
+    }
   }
 
   override fun onResume() {
