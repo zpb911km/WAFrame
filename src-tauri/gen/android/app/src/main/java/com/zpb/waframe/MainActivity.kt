@@ -1,5 +1,6 @@
 package com.zpb.waframe
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
@@ -9,6 +10,15 @@ import androidx.activity.OnBackPressedCallback
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : TauriActivity() {
+
+  companion object {
+    // 与 TaskActivity.REQ_IMAGE_PICK 同值：requestCode 只是透传的 int，两个 Activity 各认各的
+    private const val REQ_IMAGE_PICK = 0x7A22
+    /** 图片选择器返回后 resolve 的 invoke 引用（静态持有：ROM 销毁重建 Activity 后仍可处理） */
+    @Volatile
+    var pendingImageInvoke: app.tauri.plugin.Invoke? = null
+  }
+
   /**
    * 前端报告"现在还有没有界面层可以退"（见 src/lib/back.ts）。
    *
@@ -27,10 +37,70 @@ class MainActivity : TauriActivity() {
   /** 我们自己那条返回回调（leaveApp 里要临时关掉它，否则 onBackPressed 会递归回来） */
   private var backCallback: OnBackPressedCallback? = null
 
+  /** 更新桥引用：通知权限结果要回传给它（Android 13+ 下载进度通知需要） */
+  private var updateBridge: UpdateBridge? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     Log.i("WAF", "MainActivity onCreate")
     super.onCreate(savedInstanceState)
     installBackNavigation()
+  }
+
+  /**
+   * 图片选择器（「固定到桌面」/「相册图标」的选图）结果处理。
+   *
+   * 为什么在 MainActivity 而不是 TaskActivity：
+   *   TaskPlugin 注册在 MainActivity 上，pickImage 拿到的就是 MainActivity，
+   *   旧实现却把 invoke 塞进 `(activity as? TaskActivity)?.pendingImageInvoke` ——
+   *   cast 恒为 null，invoke 无人 resolve，前端 await invoke("pick_image") 永久挂起，
+   *   表现为「从相册选图后应用卡死，只能杀后台」。结果处理必须跟启动者同一个 Activity。
+   */
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != REQ_IMAGE_PICK) return
+    val inv = pendingImageInvoke ?: run {
+      Log.w("WAF", "image pick result with no pending invoke")
+      return
+    }
+    pendingImageInvoke = null
+    val out = app.tauri.plugin.JSObject()
+    if (resultCode != android.app.Activity.RESULT_OK || data?.data == null) {
+      out.put("dataUrl", "")
+      inv.resolve(out)
+      return
+    }
+    try {
+      val uri = data.data!!
+      contentResolver.openInputStream(uri)?.use { input ->
+        val bytes = input.readBytes()
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bmp != null) {
+          val png = java.io.ByteArrayOutputStream()
+          bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+          val b64 = android.util.Base64.encodeToString(png.toByteArray(), android.util.Base64.NO_WRAP)
+          out.put("dataUrl", "data:image/png;base64,$b64")
+        } else {
+          out.put("dataUrl", "")
+        }
+      } ?: out.put("dataUrl", "")
+      inv.resolve(out)
+    } catch (e: Exception) {
+      inv.reject(e.message ?: "image pick failed")
+    }
+  }
+
+  /** Android 13+ 通知权限申请结果：回传给更新桥决定是否显示进度通知 */
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == UpdateInstaller.REQ_POST_NOTIFICATIONS) {
+      val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+      Log.i("WAF", "post notifications permission: $granted")
+      updateBridge?.onPermissionResult(granted)
+    }
   }
 
   override fun onResume() {
@@ -53,6 +123,15 @@ class MainActivity : TauriActivity() {
         }
       } catch (t: Throwable) {
         Log.w("WAF", "back: resume sync failed", t)
+      }
+    }
+
+    // 更新补查：切回前台时查一次（红点随时保持最新；JS 定时器在挂起期间不可靠）
+    wv.post {
+      try {
+        wv.evaluateJavascript("window.__wfPollUpdateNow ? window.__wfPollUpdateNow() : null", null)
+      } catch (t: Throwable) {
+        Log.w("WAF", "update poll on resume failed", t)
       }
     }
   }
@@ -149,7 +228,9 @@ class MainActivity : TauriActivity() {
     if (hostWebView === wv) return
     wv.addJavascriptInterface(BackHost(), "__wfBackHost")
     // 更新桥要拿 WebView 引用：checkUpdate 在后台线程跑，结果经它 evaluateJavascript 回传
-    wv.addJavascriptInterface(UpdateBridge(wv), "__wfUpdateHost")
+    val bridge = UpdateBridge(wv)
+    updateBridge = bridge
+    wv.addJavascriptInterface(bridge, "__wfUpdateHost")
     hostWebView = wv
     Log.i("WAF", "back: __wfBackHost attached")
     wv.post {

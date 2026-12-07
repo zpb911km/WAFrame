@@ -6,7 +6,7 @@ import { REDIRECT_MARK } from "./lib/text";
 import { loadOrderedApps } from "./lib/apps";
 import { readIconMap } from "./lib/icons";
 import { installBackBridge } from "./lib/back";
-import { checkForUpdate, handleUpdateResult } from "./lib/update";
+import { checkForUpdate, handleUpdateResult, pollUpdateNow, startUpdatePolling } from "./lib/update";
 import { openAbout } from "./about";
 
 interface WebApp {
@@ -31,8 +31,12 @@ document.addEventListener("DOMContentLoaded", () => {
   (window as unknown as { __onWfUpdateResult?: (json: string) => void }).__onWfUpdateResult = (json) =>
     handleUpdateResult(json);
 
-  // 异步检查更新（不阻塞首屏）
+  // 原生 onResume（切回前台）时补查一次：JS 定时器在 WebView 挂起期间不可靠
+  (window as unknown as { __wfPollUpdateNow?: () => void }).__wfPollUpdateNow = () => pollUpdateNow();
+
+  // 启动即查 + 之后每 5 分钟轮询（结果缓存进 lib/update，红点只在确切有更新时亮）
   checkForUpdate();
+  startUpdatePolling();
 
   const container = document.getElementById("webapps-container");
   const search = document.getElementById("search") as HTMLInputElement | null;

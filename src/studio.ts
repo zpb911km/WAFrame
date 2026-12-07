@@ -568,6 +568,23 @@ function openRowMenu(kind: "file" | "dir", key: string): void {
     });
     actions.append(paint);
 
+    // 相册图标：与手绘图标平级 —— 不 pin 也能从相册选图当图标，落盘后卡片与快捷方式同步生效
+    const pickAlbum = button("相册图标", "text");
+    pickAlbum.addEventListener("click", async () => {
+      sheet.close();
+      try {
+        const res = await invoke<{ dataUrl: string }>("pick_image");
+        if (!res.dataUrl) {
+          toast("未选择图片");
+          return;
+        }
+        await openCropEditor(ballApp, res.dataUrl, () => renderList()); // 保存后刷新卡片头像
+      } catch (e) {
+        toast(`选择图片失败：${String(e)}`, "error");
+      }
+    });
+    actions.append(pickAlbum);
+
     // 清除图标：删除手绘/裁切的图标文件，回到字母头像
     const clearIcon = button("清除图标", "text");
     clearIcon.addEventListener("click", async () => {

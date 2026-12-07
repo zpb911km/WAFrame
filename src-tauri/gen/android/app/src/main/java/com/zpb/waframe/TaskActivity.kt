@@ -164,13 +164,16 @@ class TaskActivity : AppCompatActivity() {
 
         /**
          * 打开系统图片选择器，选中后 resolve invoke（返回 base64 PNG）。
-         * 由 TaskPlugin.pickImage 调用。
+         * 由 TaskPlugin.pickImage 调用 —— 此时 activity 是注册 TaskPlugin 的 MainActivity。
+         * invoke 必须交给发起 startActivityForResult 的那个 Activity 持有并处理，
+         * 否则结果回来时无人 resolve，前端 await 永久挂起（曾经的真实卡死根因）。
          */
         fun startImagePicker(activity: android.app.Activity, invoke: app.tauri.plugin.Invoke) {
             val intent = Intent(Intent.ACTION_PICK).apply {
                 setType("image/*")
             }
             (activity as? TaskActivity)?.pendingImageInvoke = invoke
+            (activity as? MainActivity)?.let { MainActivity.pendingImageInvoke = invoke }
             activity.startActivityForResult(intent, REQ_IMAGE_PICK)
         }
     }
