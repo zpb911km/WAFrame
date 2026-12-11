@@ -402,9 +402,7 @@ async function openApp(app: WebApp, newCard: boolean) {
     // 「打开已有」若命中现存卡片，系统会直接把那张卡提到前台，状态原样保留
     await invoke("open_task", { app: app.name, newCard });
   } catch (error) {
-    // 桌面（tauri dev / vite）会走到这里：open_task 无桌面实现。
-    // 保留这个分支只为桌面能调列表 UI，卡片窗口仅 Android 提供。
     console.error("open_task 失败:", error);
-    renderMessage("卡片窗口仅 Android 可用", "桌面只能预览启动器列表");
+    renderMessage("无法打开应用", String(error));
   }
 }

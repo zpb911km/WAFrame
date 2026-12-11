@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": [
-    "main"
+    "main",
+    "webapp-*"
   ],
   "permissions": [
     "core:default",
@@ -97,6 +98,12 @@
         },
         {
           "path": "$DOCUMENT/.waframe/**/*"
+        },
+        {
+          "path": "/media/zpb/data/home_folders/document/webapps"
+        },
+        {
+          "path": "/media/zpb/data/home_folders/document/webapps/**/*"
         },
         {
           "path": "$MUSIC"
